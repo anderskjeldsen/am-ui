@@ -186,10 +186,30 @@ static SDL_Surface *surface_from_image(aobject *image)
             unsigned int *src = (unsigned int *) ah->array_data;
             memcpy(s->pixels, src, (size_t) w * (size_t) h * 4);
         }
+    } else if (pixFmt == 1) { /* Indexed / palette — expand to ARGB */
+        aobject *indicesObj =
+            __unwrap(image)->object_properties.class_object_properties.properties[Am_Imaging_Image_P_pixelIndices].nullable_value.value.object_value;
+        aobject *paletteObj =
+            __unwrap(image)->object_properties.class_object_properties.properties[Am_Imaging_Image_P_palette].nullable_value.value.object_value;
+        if (indicesObj != NULL && paletteObj != NULL) {
+            array_holder *ih = (array_holder *) &indicesObj[1];
+            array_holder *ph = (array_holder *) &paletteObj[1];
+            unsigned char *idx = (unsigned char *) ih->array_data;
+            unsigned int  *pal = (unsigned int *) ph->array_data;
+            unsigned int   palN = ph->size;
+            unsigned int  *dst = (unsigned int *) s->pixels;
+            size_t n = (size_t) w * (size_t) h;
+            // Palette entries share the A,R,G,B byte layout of pixelColors,
+            // so they can be written straight into the ARGB surface.
+            for (size_t i = 0; i < n; i++) {
+                unsigned int ix = (unsigned int) idx[i];
+                dst[i] = (ix < palN) ? pal[ix] : 0u;
+            }
+        }
     } else {
-        // Palette path not handled yet — return the blank surface so
-        // the caller still has a valid (transparent) texture.
-        fprintf(stderr, "[am-ui/macos-arm] surface_from_image: non-ARGB pixFmt=%d not handled\n", pixFmt);
+        // Unknown format — return the blank surface so the caller still
+        // has a valid (transparent) texture.
+        fprintf(stderr, "[am-ui/macos-arm] surface_from_image: unhandled pixFmt=%d\n", pixFmt);
     }
 
     return s;

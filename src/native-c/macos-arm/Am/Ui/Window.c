@@ -751,14 +751,32 @@ function_result Am_Ui_Window_handleInput_0(aobject *const this)
             int type = (ev.type == SDL_KEYDOWN) ? 1 : 2;  // 1=down, 2=up
             SDL_Keycode sym = ev.key.keysym.sym;
             Uint16 mod = ev.key.keysym.mod;
-            if (mod & KMOD_GUI) break;
             bool shift = (mod & KMOD_SHIFT) != 0;
+            // macOS "command" modifier (Cmd) drives the editor's letter
+            // shortcuts. Fold Cmd+letter into the SAME ASCII control code
+            // Ctrl+letter produces (Cmd+C=3, Cmd+V=22, Cmd+X=24, Cmd+Z=26,
+            // Cmd+S=19, ...) so shortcuts.json — which defaults to Cmd on
+            // Mac — actually reaches the editor (AmIde.ShortcutsConfig +
+            // HighlightedTextEditor route on those codes). Tucan Studio uses
+            // its OWN in-window menu, not a Cocoa menu bar, so nothing else
+            // consumes Cmd+letter. Every OTHER Cmd combo (Cmd+arrow, Cmd+Q,
+            // …) stays owned by the menu / system — dropped here so it does
+            // not misfire as a plain arrow etc. (Shift marker in keyCode: 1
+            // when Shift held, so Cmd+Shift+Z → redo, same as Ctrl+Shift+Z.)
+            if (mod & KMOD_GUI) {
+                if (sym >= SDLK_a && sym <= SDLK_z) {
+                    int gcode = shift ? 1 : 0;
+                    int gchar = (int) (sym - SDLK_a + 1);
+                    Am_Ui_Window_f_onKeyboardEvent_0(this, type,
+                        (unsigned short) gcode, (unsigned short) gchar);
+                }
+                break;
+            }
             // Only Ctrl triggers a shortcut. Option (Alt) used to be
             // treated as a Ctrl-equivalent here, but that stole the
             // key from text composition — Nordic layouts type `{ } [ ] |`
             // as Option+7/8/9/0/7, and those bytes come through
-            // SDL_TEXTINPUT with KMOD_ALT set. Cmd is owned by the
-            // Cocoa menu bar and skipped above.
+            // SDL_TEXTINPUT with KMOD_ALT set.
             bool ctrl  = (mod & KMOD_CTRL) != 0;
 
             int amiga_code = 0;
@@ -780,6 +798,13 @@ function_result Am_Ui_Window_handleInput_0(aobject *const this)
                 case SDLK_RETURN:    amiga_code = 68; amiga_char = 13;  break;
                 case SDLK_KP_ENTER:  amiga_code = 68; amiga_char = 13;  break;
                 case SDLK_ESCAPE:    amiga_code = 69; amiga_char = 27;  break;
+                // Dedicated PageUp / PageDown keys → keyCode 74 / 75 (no
+                // ASCII char). TextEditor pages on these in either selection
+                // style; the Amiga keyboard has no such keys, so these codes
+                // are free. Enables Mac/PC paging without stealing Shift+Up/
+                // Down (which can extend a selection in hold-Shift mode).
+                case SDLK_PAGEUP:    amiga_code = 74; amiga_char = 0;   break;
+                case SDLK_PAGEDOWN:  amiga_code = 75; amiga_char = 0;   break;
                 default:
                     // Ctrl+letter → ASCII control code (Ctrl+A=1 .. Ctrl+Z=26).
                     // Printable keys without Ctrl get handled by SDL_TEXTINPUT
