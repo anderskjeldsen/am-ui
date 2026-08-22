@@ -1,0 +1,104 @@
+namespace Am.Ui.Tests
+{
+    // Headless end-to-end render test for the mac-sim framebuffer: build a real
+    // view tree, paint it through the actual am-ui pipeline into the in-memory
+    // SDL surface, dump the frame to a TGA (for eyeballing), and assert the UI
+    // actually rendered (a healthy count of non-background pixels). Unpainted
+    // pixels are 0x00000000; painted ones have alpha 0xFF, so "non-zero" == drawn.
+    // (The Framebuffer native helper is mac-sim-only; this test is meant to run
+    // under `-bt mac-sim` — mirrors HeadlessPainterTest / amigaos-sim.)
+    class FramebufferRenderTest {
+        import Am.Lang
+        import Am.Ui
+        import Am.Tests
+
+        test rendersViewTreeToFramebuffer() {
+            // The Framebuffer accessor only has a real (SDL-surface) implementation
+            // on mac-sim; elsewhere it's a libc stub. Skip on other platforms so the
+            // shared test build stays green.
+            if (Runtime.getPlatform() != "mac-sim") {
+                return
+            }
+
+            var window = Window.openWindow(0S, 0S, 640US, 400US, null, null)
+
+            var root = new VStack(6S)
+            root.setDefaultPadding()
+            root.growX = 1UB
+            root.growY = 1UB
+
+            var label = new Label("Headless render OK")
+            root.addChild(label)
+
+            var panel = new Panel()
+            panel.setDefaultPadding()
+            panel.setDefaultBorder()
+            panel.growX = 1UB
+            panel.growY = 0UB
+            root.addChild(panel)
+
+            var row = new HStack(6S)
+            row.setDefaultPadding()
+            panel.setChild(row)
+
+            var btn1 = new Button("Build", (v) => { return true })
+            btn1.setDefaultPadding()
+            btn1.setDefaultBorder()
+            row.addChild(btn1)
+
+            var btn2 = new Button("Run", (v) => { return true })
+            btn2.setDefaultPadding()
+            btn2.setDefaultBorder()
+            row.addChild(btn2)
+
+            window.setRootView(root)
+            window.layout()
+            window.repaint()
+
+            // Tests never pump SDL events, so force a synchronous paint of the
+            // view tree into the surface before reading it back.
+            Framebuffer.renderNow(window)
+
+            // Dump the frame for visual inspection.
+            var dumped = Framebuffer.dumpTga(window, "/tmp/amui-frame.tga")
+
+            // Count painted (non-zero) pixels AND pixels that differ from the
+            // window background (pen 0 = 0xFF2D2D30 in the mac-sim default
+            // palette). A blank/one-colour frame would have painted>0 but
+            // nonBackground==0 — so nonBackground is what proves the view tree
+            // (text, borders, button faces) actually composited, not just a
+            // full-window background fill.
+            // Scan every pixel: thin 1px borders + 8px text alias badly against a
+            // coarse grid, so sample fully for an accurate non-background count.
+            var bg = 0xFF2D2D30UI
+            var painted = 0
+            var nonBackground = 0
+            var y = 0S
+            while (y < 400S) {
+                var x = 0S
+                while (x < 640S) {
+                    var argb = Framebuffer.getPixelARGB(window, x, y)
+                    if (argb != 0UI) {
+                        painted = painted + 1
+                    }
+                    if (argb != 0UI && argb != bg) {
+                        nonBackground = nonBackground + 1
+                    }
+                    x = x + 1S
+                }
+                y = y + 1S
+            }
+
+            window.close()
+
+            ("[fb-test] dumped=" + dumped.toString() + " paintedGridPixels=" + painted.toString() + " nonBackgroundGridPixels=" + nonBackground.toString()).println()
+            Assert.assertTrue(dumped)
+            // The whole window is painted (background fill) — sampled fully now.
+            Assert.assertTrue(painted > 200000)
+            // The panel + two bordered buttons + label text must produce a
+            // healthy number of non-background pixels — this is the real check
+            // that widgets rendered rather than a flat frame.
+            Assert.assertTrue(nonBackground > 500)
+        }
+    }
+}

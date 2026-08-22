@@ -1,0 +1,51 @@
+namespace Am.Ui.Tests
+{
+    // Diagnostic for the "dropdown only selects the last item" bug. DropDown built
+    // one PopupMenuItem per row in a loop, each with an `action` closure capturing
+    // that row's index. This reproduces exactly that: build 3 closures in a loop,
+    // each capturing its loop-local index, invoke them later, and check they see
+    // distinct values. If amlc shares the capture, all three record 2 (== the bug).
+    class LoopCaptureTest {
+        import Am.Lang
+        import Am.Ui
+        import Am.Collections
+        import Am.Tests
+
+        static var picked: List<Int> = new List<Int>()
+
+        test loopLocalCaptureIsPerIteration() {
+            LoopCaptureTest.picked = new List<Int>()
+
+            var items: List<PopupMenuItem> = new List<PopupMenuItem>()
+            var i = 0
+            while (i < 3) {
+                var captured = i
+                var item = new PopupMenuItem("row")
+                item.action = () => {
+                    LoopCaptureTest.picked.add(captured)
+                    return true
+                }
+                items.add(item)
+                i = i + 1
+            }
+
+            // Invoke each item's action after the loop (like a later click would).
+            var j = 0
+            while (j < 3) {
+                var a = items.get(j).action
+                if (a != null) {
+                    a()
+                }
+                j = j + 1
+            }
+
+            ("[loop-capture] picked=" + LoopCaptureTest.picked.get(0).toString()
+                + "," + LoopCaptureTest.picked.get(1).toString()
+                + "," + LoopCaptureTest.picked.get(2).toString()).println()
+
+            Assert.assertEquals(0, LoopCaptureTest.picked.get(0))
+            Assert.assertEquals(1, LoopCaptureTest.picked.get(1))
+            Assert.assertEquals(2, LoopCaptureTest.picked.get(2))
+        }
+    }
+}

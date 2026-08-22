@@ -46,6 +46,26 @@ namespace Am.Ui
         private var cachedLines: List<String>? = null
         private var lineWidthHint: Short = -1S
 
+        // Text selection: drag to select, Cmd/Ctrl+C to copy. Anchor/end are
+        // (wrapped-line index, char column) into cachedLines. selectable=false
+        // reverts to the old inert view.
+        var selectable: Bool = true
+        var selectionBackgroundPen: UByte = 7UB
+        private var selAnchorLine: Int = -1
+        private var selAnchorCol: Int = -1
+        private var selEndLine: Int = -1
+        private var selEndCol: Int = -1
+        private var selecting: Bool = false
+
+        // Cross-bubble selection: when this view is a member of a
+        // TextSelectionGroup, drag/copy/highlight are coordinated by the
+        // group (so a selection can span multiple bubbles) instead of the
+        // per-view anchor above. null = standalone per-view selection.
+        var selectionGroup: TextSelectionGroup? = null
+        // The group assigns this at register time; the group orders its
+        // members by it, avoiding object-identity comparisons.
+        var selectionGroupIndex: Int = -1
+
         fun setText(text: String) {
             if (text == null) {
                 text = ""
@@ -231,6 +251,297 @@ namespace Am.Ui
             return current
         }
 
+        override fun isFocusable(): Bool {
+            return this.selectable
+        }
+
+        override fun onMouseEvent(type: MouseEventType, button: MouseButton, x: Short, y: Short): Bool {
+            if (!this.selectable || this.cachedLines == null) {
+                return false
+            }
+            var inBounds = x >= 0S && y >= 0S && x < this.width.toShort() && y < this.height.toShort()
+            if (type == MouseEventType.down && button == MouseButton.left) {
+                // The parent ViewGroup forwards a down to EVERY child (with
+                // per-child local coords) until one consumes it. Only consume
+                // when the point is within OUR bounds — otherwise we'd steal a
+                // click meant for the sibling bubble actually under the cursor.
+                if (!inBounds) {
+                    return false
+                }
+                var line = this.yToLine(y)
+                var col = this.xToCol(line, x)
+                var vc = this.getViewContext()
+                var win: Window? = null
+                if (vc != null) {
+                    win = vc.getWindow()
+                }
+                if (this.selectionGroup != null) {
+                    // The group tracks the rest of the drag through the
+                    // window-level mouse stream (see TextSelectionGroup) —
+                    // per-view move dispatch can't follow a button-held drag
+                    // once the cursor leaves this bubble or the viewport.
+                    this.selectionGroup.beginAt(this, line, col, win)
+                } else {
+                    this.selAnchorLine = line
+                    this.selAnchorCol = col
+                    this.selEndLine = line
+                    this.selEndCol = col
+                    this.selecting = true
+                    this.requestRepaint()
+                }
+                if (win != null) {
+                    win.setKeyboardFocus(this)
+                }
+                return true
+            }
+            // In group mode the drag's move/up are handled by the group's
+            // window listener, not here, so a drag can cross bubbles and the
+            // viewport edge. Only the standalone (no-group) path uses these.
+            if (this.selectionGroup == null && type == MouseEventType.move && this.selecting) {
+                var line = this.yToLine(y)
+                var col = this.xToCol(line, x)
+                this.selEndLine = line
+                this.selEndCol = col
+                this.requestRepaint()
+                return true
+            }
+            if (this.selectionGroup == null && type == MouseEventType.up && this.selecting) {
+                this.selecting = false
+                return true
+            }
+            return false
+        }
+
+        override fun onKeyboardEvent(type: KeyboardEventType, keyCode: UShort, keyChar: UShort): Bool {
+            if (type != KeyboardEventType.down) {
+                return false
+            }
+            // Cmd/Ctrl+A — folded to ASCII control code 1. Select everything:
+            // in group mode the whole transcript, otherwise this view's text.
+            if (keyChar == 1US) {
+                if (this.selectionGroup != null) {
+                    this.selectionGroup.selectAll()
+                } else {
+                    this.selectAllLocal()
+                }
+                return true
+            }
+            // Cmd/Ctrl+C — the native layer folds both to ASCII control code 3.
+            if (keyChar == 3US) {
+                if (this.selectionGroup != null) {
+                    var vc = this.getViewContext()
+                    if (vc != null) {
+                        var win = vc.getWindow()
+                        if (win != null) {
+                            this.selectionGroup.copySelectionToClipboard(win)
+                        }
+                    }
+                } else {
+                    this.copySelection()
+                }
+                return true
+            }
+            return false
+        }
+
+        // Which wrapped line a y (view-local) coordinate falls on. Public so
+        // a TextSelectionGroup can hit-test a window-space drag point.
+        fun yToLine(y: Short): Int {
+            if (this.cachedLines == null) {
+                return 0
+            }
+            var stride = this.fontHeight() + this.lineSpacing
+            if (stride <= 0S) {
+                stride = 8S
+            }
+            var top = this.borderWidths.top + this.padding.top + (this.lineSpacing / 2S)
+            var rel = y - top
+            if (rel < 0S) {
+                rel = 0S
+            }
+            var line = (rel / stride).toInt()
+            if (line < 0) {
+                line = 0
+            }
+            var last = this.cachedLines.getSize() - 1
+            if (last < 0) {
+                return 0
+            }
+            if (line > last) {
+                line = last
+            }
+            return line
+        }
+
+        // Char column within `line` nearest to an x (view-local) coordinate.
+        // Public so a TextSelectionGroup can hit-test a window-space drag point.
+        fun xToCol(line: Int, x: Short): Int {
+            if (this.cachedLines == null || line < 0 || line >= this.cachedLines.getSize()) {
+                return 0
+            }
+            var text = this.cachedLines.get(line)
+            var vc = this.getViewContext()
+            if (vc == null) {
+                return 0
+            }
+            var win = vc.getWindow()
+            var f = this.getUsedFont()
+            var textX = this.borderWidths.left + this.padding.left
+            var relX = x - textX
+            if (relX <= 0S) {
+                return 0
+            }
+            var n = text.length()
+            var col = 0
+            var prevW = 0S
+            while (col < n) {
+                var w = win.calculateStringWidth(f, text.substring(0UI, (col + 1).toUInt())).toShort()
+                if (w > relX) {
+                    var mid = (prevW + w) / 2S
+                    if (relX >= mid) {
+                        return col + 1
+                    }
+                    return col
+                }
+                prevW = w
+                col = col + 1
+            }
+            return n
+        }
+
+        fun hasSelection(): Bool {
+            if (this.selAnchorLine < 0 || this.cachedLines == null) {
+                return false
+            }
+            return this.selAnchorLine != this.selEndLine || this.selAnchorCol != this.selEndCol
+        }
+
+        fun clearSelection() {
+            this.selAnchorLine = -1
+            this.selAnchorCol = -1
+            this.selEndLine = -1
+            this.selEndCol = -1
+            this.selecting = false
+        }
+
+        // Select this view's entire text (standalone / no-group mode).
+        private fun selectAllLocal() {
+            if (this.cachedLines == null || this.cachedLines.getSize() == 0) {
+                return
+            }
+            var lastLine = this.cachedLines.getSize() - 1
+            this.selAnchorLine = 0
+            this.selAnchorCol = 0
+            this.selEndLine = lastLine
+            this.selEndCol = this.cachedLines.get(lastLine).length()
+            this.selecting = false
+            this.requestRepaint()
+        }
+
+        private fun copySelection() {
+            if (!this.hasSelection()) {
+                return
+            }
+            var text = this.getSelectedText()
+            if (text.length() == 0) {
+                return
+            }
+            var vc = this.getViewContext()
+            if (vc == null) {
+                return
+            }
+            var win = vc.getWindow()
+            if (win == null) {
+                return
+            }
+            win.copyToClipboard(text)
+        }
+
+        // Number of wrapped lines currently cached (0 if not yet wrapped).
+        // Public so a TextSelectionGroup can compute a member's full extent.
+        fun lineCount(): Int {
+            if (this.cachedLines == null) {
+                return 0
+            }
+            return this.cachedLines.getSize()
+        }
+
+        // The text of wrapped line `i` (empty String if out of range).
+        fun lineTextAt(i: Int): String {
+            if (this.cachedLines == null || i < 0 || i >= this.cachedLines.getSize()) {
+                return ""
+            }
+            return this.cachedLines.get(i)
+        }
+
+        // The selected substring for the LOCAL (per-view) selection, joining
+        // wrapped lines with newlines.
+        private fun getSelectedText(): String {
+            return this.selectedTextForRange(this.selAnchorLine, this.selAnchorCol, this.selEndLine, this.selEndCol)
+        }
+
+        // Extract text between two (line,col) points, joining wrapped lines
+        // with newlines. Bounds are normalized here so either order works;
+        // a TextSelectionGroup passes an already-normalized per-member slice.
+        fun selectedTextForRange(aLine: Int, aCol: Int, bLine: Int, bCol: Int): String {
+            if (this.cachedLines == null) {
+                return ""
+            }
+            var sLine = aLine
+            var sCol = aCol
+            var eLine = bLine
+            var eCol = bCol
+            if (sLine > eLine || (sLine == eLine && sCol > eCol)) {
+                var tl = sLine
+                sLine = eLine
+                eLine = tl
+                var tc = sCol
+                sCol = eCol
+                eCol = tc
+            }
+            if (sLine < 0) {
+                return ""
+            }
+            if (sLine == eLine) {
+                var oneLine = this.cachedLines.get(sLine)
+                if (sCol < 0) {
+                    sCol = 0
+                }
+                if (sCol > oneLine.length()) {
+                    sCol = oneLine.length()
+                }
+                var len = eCol - sCol
+                if (sCol + len > oneLine.length()) {
+                    len = oneLine.length() - sCol
+                }
+                if (len <= 0) {
+                    return ""
+                }
+                return oneLine.substring(sCol.toUInt(), len.toUInt())
+            }
+            var sb = new StringBuilder()
+            var first = this.cachedLines.get(sLine)
+            if (sCol >= 0 && sCol < first.length()) {
+                sb.add(first.substringToEnd(sCol.toUInt()))
+            }
+            sb.addChar(10US)
+            var i = sLine + 1
+            while (i < eLine) {
+                sb.add(this.cachedLines.get(i))
+                sb.addChar(10US)
+                i = i + 1
+            }
+            var lastLine = this.cachedLines.get(eLine)
+            var lastLen = eCol
+            if (lastLen > lastLine.length()) {
+                lastLen = lastLine.length()
+            }
+            if (lastLen > 0) {
+                sb.add(lastLine.substring(0UI, lastLen.toUInt()))
+            }
+            return sb.toString()
+        }
+
         override fun paint(graphics: Graphics) {
             base.paint(graphics)
 
@@ -266,10 +577,90 @@ namespace Am.Ui
             var stride = this.fontHeight() + this.lineSpacing
             var y = this.borderWidths.top + this.padding.top + (this.lineSpacing / 2S)
 
+            // Normalized selection bounds for the highlight pass. In group
+            // mode the slice for THIS bubble comes from the shared group
+            // (already normalized); otherwise use the local per-view anchor.
+            var hasSel = false
+            var nsLine = 0
+            var nsCol = 0
+            var neLine = 0
+            var neCol = 0
+            if (this.selectionGroup != null) {
+                var gr = this.selectionGroup.rangeFor(this)
+                if (gr != null) {
+                    hasSel = true
+                    nsLine = gr.startLine
+                    nsCol = gr.startCol
+                    neLine = gr.endLine
+                    neCol = gr.endCol
+                }
+            } else {
+                hasSel = this.hasSelection()
+                nsLine = this.selAnchorLine
+                nsCol = this.selAnchorCol
+                neLine = this.selEndLine
+                neCol = this.selEndCol
+                if (nsLine > neLine || (nsLine == neLine && nsCol > neCol)) {
+                    var tl = nsLine
+                    nsLine = neLine
+                    neLine = tl
+                    var tc = nsCol
+                    nsCol = neCol
+                    neCol = tc
+                }
+            }
+            var selWin: Window? = null
+            var vcp = this.getViewContext()
+            if (vcp != null) {
+                selWin = vcp.getWindow()
+            }
+            // The highlight covers the full LINE slot, not just fontHeight():
+            // the requested size (getSize) is smaller than the actual rendered
+            // glyph height (e.g. size 13 -> a 16px TTF glyph), so a fontHeight-
+            // tall band leaves the bottom of the text uncovered. Fill the line
+            // box generously so it fully covers the glyphs and reads as a
+            // continuous selection across lines.
+            var hlTop = y - this.lineSpacing
+            var hlHeight = this.fontHeight() + (this.lineSpacing * 2S) + 2S
+
             var i = 0
             while (i < this.cachedLines.getSize()) {
-                graphics.drawString(this.cachedLines.get(i), textX, y)
+                var lineText = this.cachedLines.get(i)
+                if (hasSel && f != null && selWin != null && i >= nsLine && i <= neLine) {
+                    var cStart = 0
+                    var cEnd = lineText.length()
+                    if (i == nsLine) {
+                        cStart = nsCol
+                    }
+                    if (i == neLine) {
+                        cEnd = neCol
+                    }
+                    if (cStart < 0) {
+                        cStart = 0
+                    }
+                    if (cEnd > lineText.length()) {
+                        cEnd = lineText.length()
+                    }
+                    if (cEnd > cStart) {
+                        var xStart = 0S
+                        if (cStart > 0) {
+                            xStart = selWin.calculateStringWidth(f, lineText.substring(0UI, cStart.toUInt())).toShort()
+                        }
+                        var xEnd = selWin.calculateStringWidth(f, lineText.substring(0UI, cEnd.toUInt())).toShort()
+                        // fillRect takes two CORNERS (x1,y1,x2,y2), not
+                        // (x,y,w,h): r.h = (y2 - y1) + 1. Passing hlHeight as
+                        // the 4th arg made it the bottom-Y corner, so every
+                        // line below the first got a near-zero / negative
+                        // height (the thin strip / missing highlight). Pass the
+                        // far corner: right = textX+xEnd, bottom = hlTop+hlHeight-1.
+                        graphics.setForegroundPen(this.selectionBackgroundPen)
+                        graphics.fillRect((textX + xStart), hlTop, (textX + xEnd), (hlTop + hlHeight - 1S))
+                    }
+                }
+                graphics.setForegroundPen(this.textPen)
+                graphics.drawString(lineText, textX, y)
                 y = y + stride
+                hlTop = hlTop + stride
                 i = i + 1
             }
         }

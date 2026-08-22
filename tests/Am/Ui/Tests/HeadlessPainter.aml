@@ -1,9 +1,12 @@
 namespace Am.Ui.Tests
 {
     // Test-only window-buffer accessor. Only compiled into the test build
-    // (file lives under tests/), and only has a real native implementation
-    // on the amigaos-sim platform — production builds will never see it.
-    #implementationPlatforms "amigaos-sim"
+    // (file lives under tests/). `amigaos-sim` has the real pen-index buffer
+    // implementation; `libc` is a portable stub (reports every pixel as 0) so
+    // HeadlessPainterTest still LINKS on other libc-derived test platforms
+    // (linux-x64, macos-arm, mac-sim) — it's a plain test class and is compiled
+    // into every test build. amigaos-sim wins as the deepest match.
+    #implementationPlatforms "libc", "amigaos-sim"
     native class HeadlessPainter {
         import Am.Lang
         import Am.Ui

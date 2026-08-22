@@ -1,0 +1,91 @@
+namespace Am.Ui
+{
+    // A pure-AmLang Graphics that RECORDS semantic draw operations instead of
+    // rasterising them. Graphics is an abstract base (fillRect / drawString /
+    // setForegroundPen / … are abstract); the real backend is the native
+    // LayerGraphics (SDL). By subclassing Graphics here and mocking the graphics
+    // factory (RenderableBitmap.createGraphics) to return this, a test can drive
+    // the REAL paint pipeline (Window.paint -> view tree -> graphics.*) and then
+    // assert on WHAT was drawn — with no SDL surface, no framebuffer, no pixel
+    // readback, and no platform-specific accessor. Records into static fields so
+    // the test can read them back (the instance is created inside the mock).
+    class RecordingGraphics : Graphics {
+        import Am.Lang
+        import Am.Ui
+        import Am.Collections
+        import Am.Imaging
+
+        static var fillRectCount: Int = 0
+        static var eraseRectCount: Int = 0
+        static var lineCount: Int = 0
+        static var drawStringCount: Int = 0
+        static var lastForegroundPen: UByte = 0UB
+        static var texts: List<String> = new List<String>()
+
+        static fun reset() {
+            RecordingGraphics.fillRectCount = 0
+            RecordingGraphics.eraseRectCount = 0
+            RecordingGraphics.lineCount = 0
+            RecordingGraphics.drawStringCount = 0
+            RecordingGraphics.lastForegroundPen = 0UB
+            RecordingGraphics.texts = new List<String>()
+        }
+
+        override fun scrollRect(x: Short, y: Short, w: UShort, h: UShort, dx: Short, dy: Short, fillPen: UByte) {
+        }
+
+        override fun setForegroundPen(pen: UByte) {
+            RecordingGraphics.lastForegroundPen = pen
+        }
+
+        override fun setBackgroundPen(pen: UByte) {
+        }
+
+        override fun drawLine(x: Short, y: Short, x2: Short, y2: Short) {
+            RecordingGraphics.lineCount = RecordingGraphics.lineCount + 1
+        }
+
+        override fun fillRect(x: Short, y: Short, x2: Short, y2: Short) {
+            RecordingGraphics.fillRectCount = RecordingGraphics.fillRectCount + 1
+        }
+
+        override fun eraseRect(x: Short, y: Short, x2: Short, y2: Short) {
+            RecordingGraphics.eraseRectCount = RecordingGraphics.eraseRectCount + 1
+        }
+
+        override fun drawString(text: String, x: Short, y: Short) {
+            RecordingGraphics.drawStringCount = RecordingGraphics.drawStringCount + 1
+            RecordingGraphics.texts.add(text)
+        }
+
+        override fun calculateStringWidth(text: String): UShort {
+            // Deterministic 8px-per-char metric so layout has stable sizes.
+            return (text.getLength() * 8) as UShort
+        }
+
+        override fun getCurrentFontSize(): UByte {
+            return 8UB
+        }
+
+        override fun setFont(font: Font) {
+        }
+
+        override fun setClipRect(clipRect: ClipRect) {
+        }
+
+        override fun clearClipRect() {
+        }
+
+        override fun drawImage(image: Am.Imaging.Image, x: Short, y: Short, width: Short, height: Short) {
+        }
+
+        override fun drawBitmap(bitmap: Bitmap, x: Short, y: Short, destWidth: Short, destHeight: Short) {
+        }
+
+        override fun beginPainting(clipRect: ClipRect) {
+        }
+
+        override fun endPainting() {
+        }
+    }
+}

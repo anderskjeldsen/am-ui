@@ -1,0 +1,30 @@
+namespace Am.Ui.Tests
+{
+    // Test-only accessor for the mac-sim headless framebuffer. mac-sim renders
+    // the real UI (SDL software renderer) into an in-memory ARGB surface behind
+    // the Window; this reads pixels out of it + dumps the frame to an image.
+    // Real implementation on mac-sim (reads the headless SDL surface); `libc`
+    // is a portable stub (renderNow no-op, getPixelARGB 0, dumpTga false) so
+    // FramebufferRenderTest still LINKS on other libc-derived test platforms —
+    // it's a plain test class compiled into every test build. mac-sim wins as
+    // the deepest match; the test itself is gated to run only on mac-sim.
+    #implementationPlatforms "libc", "mac-sim"
+    native class Framebuffer {
+        import Am.Lang
+        import Am.Ui
+
+        // Force a synchronous paint of the window's current view tree into the
+        // headless surface. Tests never pump SDL events, so the real paint
+        // dispatch (event-loop driven) never fires; call this once after
+        // layout()/repaint() and before reading pixels or dumping.
+        static native fun renderNow(window: Window)
+
+        // ARGB (0xAARRGGBB) of the window's rendered surface at (x, y).
+        // Returns 0 for out-of-bounds / no surface.
+        static native fun getPixelARGB(window: Window, x: Short, y: Short): UInt
+
+        // Write the window's rendered surface to an uncompressed 32-bit TGA
+        // file (opens in Preview / most viewers). Returns true on success.
+        static native fun dumpTga(window: Window, path: String): Bool
+    }
+}

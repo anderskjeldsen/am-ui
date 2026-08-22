@@ -1,0 +1,73 @@
+namespace Am.Ui.Tests
+{
+    // Render test WITHOUT a framebuffer. Instead of extracting pixels from the
+    // SDL surface, `mock` the graphics factory so the whole real paint pipeline
+    // (Window.paint -> view tree -> graphics.fillRect/drawString/...) draws into
+    // a RecordingGraphics, then assert on the semantic draw ops. No surface, no
+    // pixel readback, no Am.Ui.Tests.Framebuffer accessor.
+    class RecordingRenderTest {
+        import Am.Lang
+        import Am.Ui
+        import Am.Tests
+
+        test recordsViewTreeDrawOps() {
+            // Window.open is still native, so open a headless window (mac-sim).
+            // The point is that render ASSERTIONS no longer touch the surface.
+            if (Runtime.getPlatform() != "mac-sim") {
+                return
+            }
+
+            RecordingGraphics.reset()
+
+            // Intercept the graphics the offscreen hands out (Window.paint calls
+            // getOffscreenGraphics() -> getOffscreen().createGraphics()). Every
+            // view now draws into our recorder instead of the SDL LayerGraphics.
+            mock RenderableBitmap {
+                fun createGraphics(): Graphics {
+                    var rec = new RecordingGraphics()
+                    return rec as Graphics
+                }
+            }
+
+            var window = Window.openWindow(0S, 0S, 640US, 400US, null, null)
+
+            var root = new VStack(6S)
+            root.setDefaultPadding()
+            root.growX = 1UB
+            root.growY = 1UB
+
+            var label = new Label("Headless render OK")
+            root.addChild(label)
+
+            var btn1 = new Button("Build", (v) => { return true })
+            btn1.setDefaultPadding()
+            btn1.setDefaultBorder()
+            root.addChild(btn1)
+
+            var btn2 = new Button("Run", (v) => { return true })
+            btn2.setDefaultPadding()
+            btn2.setDefaultBorder()
+            root.addChild(btn2)
+
+            window.setRootView(root)
+            window.layout()
+            window.repaint()
+
+            window.close()
+
+            ("[rec] fillRects=" + RecordingGraphics.fillRectCount.toString()
+                + " drawStrings=" + RecordingGraphics.drawStringCount.toString()
+                + " lines=" + RecordingGraphics.lineCount.toString()).println()
+
+            // The panel/buttons fill rects; the label + button captions draw text.
+            Assert.assertTrue(RecordingGraphics.fillRectCount > 0)
+            Assert.assertTrue(RecordingGraphics.drawStringCount > 0)
+            // The actual widget text reached drawString (Label draws the whole
+            // string, see Label.paint) — a real, readable assertion the pixel
+            // approach couldn't make without OCR.
+            Assert.assertTrue(RecordingGraphics.texts.contains("Build"))
+            Assert.assertTrue(RecordingGraphics.texts.contains("Run"))
+            Assert.assertTrue(RecordingGraphics.texts.contains("Headless render OK"))
+        }
+    }
+}

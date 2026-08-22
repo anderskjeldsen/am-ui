@@ -1,0 +1,70 @@
+namespace Am.Ui.Tests
+{
+    // Headless BEHAVIOR simulation. Beyond rendering a static frame, this drives
+    // the real interaction path: it synthesizes mouse events through
+    // Window.onMouseEvent — the exact entry point the SDL event pump calls on a
+    // desktop build — and asserts the view tree reacts (a Button's click
+    // listener actually fires, and repeat clicks accumulate). No SDL events, no
+    // window focus, no display needed: onMouseEvent hit-tests the view tree in
+    // pure AmLang, so it works headlessly on mac-sim.
+    class FramebufferBehaviorTest {
+        import Am.Lang
+        import Am.Ui
+        import Am.Tests
+
+        // Bumped from inside the button's click listener so the test can observe
+        // that the synthesized click reached the widget.
+        static var clickCount: Int = 0
+
+        test clickFiresButtonListener() {
+            // Pure-AmLang routing works on any platform, but we only want to open
+            // a headless window (mac-sim), not a real desktop window during tests.
+            if (Runtime.getPlatform() != "mac-sim") {
+                return
+            }
+
+            FramebufferBehaviorTest.clickCount = 0
+
+            var window = Window.openWindow(0S, 0S, 200US, 120US, null, null)
+
+            var btn = new Button("Click me", (v) => {
+                FramebufferBehaviorTest.clickCount = FramebufferBehaviorTest.clickCount + 1
+                return true
+            })
+            btn.setDefaultPadding()
+            btn.setDefaultBorder()
+            btn.growX = 1UB
+            btn.growY = 1UB
+
+            window.setRootView(btn)
+            window.layout()
+
+            // A click is down-then-up inside the widget. Button fills the whole
+            // 200x120 window, so the centre (100,60) is safely inside it.
+            window.onMouseEvent(MouseEventType.move, MouseButton.none, 100S, 60S)
+            window.onMouseEvent(MouseEventType.down, MouseButton.left, 100S, 60S)
+            window.onMouseEvent(MouseEventType.up,   MouseButton.left, 100S, 60S)
+
+            ("[behavior-test] after 1 click clickCount=" + FramebufferBehaviorTest.clickCount.toString()).println()
+            Assert.assertEquals(1, FramebufferBehaviorTest.clickCount)
+
+            // A second click must accumulate — proves it's real event routing,
+            // not a one-shot side effect of window setup.
+            window.onMouseEvent(MouseEventType.down, MouseButton.left, 100S, 60S)
+            window.onMouseEvent(MouseEventType.up,   MouseButton.left, 100S, 60S)
+
+            ("[behavior-test] after 2 clicks clickCount=" + FramebufferBehaviorTest.clickCount.toString()).println()
+            Assert.assertEquals(2, FramebufferBehaviorTest.clickCount)
+
+            // A click OUTSIDE the widget must NOT fire the listener. The button
+            // fills the window, so aim well past its right edge.
+            window.onMouseEvent(MouseEventType.down, MouseButton.left, 320S, 60S)
+            window.onMouseEvent(MouseEventType.up,   MouseButton.left, 320S, 60S)
+
+            window.close()
+
+            ("[behavior-test] after out-of-bounds click clickCount=" + FramebufferBehaviorTest.clickCount.toString()).println()
+            Assert.assertEquals(2, FramebufferBehaviorTest.clickCount)
+        }
+    }
+}

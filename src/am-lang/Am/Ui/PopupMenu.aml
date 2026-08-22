@@ -64,6 +64,12 @@ namespace Am.Ui
         // to removeLayer() on the LayeredPane.
         var closeListener: (() => Bool)? = null
 
+        // Optional minimum menu width (window px). When >0, menuWidth() never
+        // returns less than this — used by DropDown so the popup is at least as
+        // wide as the dropdown that opened it, instead of shrinking to the
+        // widest label.
+        var minWidth: Short = 0S
+
         // The LayeredPane this popup is mounted on. Set by the
         // caller before addLayer — submenus inherit it so a
         // cascading menu mounts each child on the same surface
@@ -139,7 +145,13 @@ namespace Am.Ui
                 markerExtent = PopupMenu.SUBMENU_MARKER_GAP + markerW
             }
             // Padding on both sides, plus 1px border each side.
-            return ((maxW + markerExtent) + (PopupMenu.PADDING_X * 2S)) + 2S
+            var w = ((maxW + markerExtent) + (PopupMenu.PADDING_X * 2S)) + 2S
+            // Never narrower than the caller-requested minimum (e.g. the
+            // dropdown's own width) — a menu skinnier than its trigger looks off.
+            if (w < this.minWidth) {
+                w = this.minWidth
+            }
+            return w
         }
 
         fun menuHeight(): Short {

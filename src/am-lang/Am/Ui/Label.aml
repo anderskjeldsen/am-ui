@@ -39,6 +39,10 @@ namespace Am.Ui
         var hoverBackgroundPen: UByte = 0UB
         // Color override for the hover bg fill. Non-null wins.
         var hoverBackgroundColor: UInt? = null
+        // Text colour used while the row is hovered (non-null wins over the
+        // normal textPen). Lets a row switch to a high-contrast colour on the
+        // hover bg where the resting text pen would be hard to read.
+        var hoverTextColor: UInt? = null
         private var hovered: Bool = false
 
         // Optional trailing affordance — when set, this string is
@@ -75,15 +79,28 @@ namespace Am.Ui
         // affordance on the icon, distinct from the row's own
         // hoverBackgroundPen.
         var trailingHoverBackgroundPen: UByte = 0UB
+        // ARGB colour variant of trailingHoverBackgroundPen (non-null wins).
+        var trailingHoverBackgroundColor: UInt? = null
         // Padding around the trailing hover bg rectangle — a couple
         // of pixels on each side so the bg breathes a little past
         // the icon's literal glyph bounds.
         var trailingHoverBackgroundPad: Short = 2S
+        // Same, for the SECONDARY trailing affordance (the second hover
+        // glyph, e.g. the git "I"). Its own hover state + bg so the two
+        // icons light independently as the cursor moves between them.
+        var secondaryTrailingHoverBackgroundPen: UByte = 0UB
+        var secondaryTrailingHoverBackgroundColor: UInt? = null
+        // When true (and a primary trailing affordance is present), the
+        // SECONDARY affordance is laid out as an equal-width button sitting
+        // just left of the primary, its glyph centred — instead of a tight
+        // glyph-width slot. Makes the two hover buttons read as the same size.
+        var equalTrailingButtons: Bool = false
 
         // True while the cursor sits inside the trailing slot. Set
         // from onMouseEvent's move case; read by paint() to decide
         // whether to draw the trailing hover bg.
         private var trailingHovered: Bool = false
+        private var secondaryTrailingHovered: Bool = false
 
         // Optional SECOND hover-only affordance, painted just to the
         // left of `trailingGlyph` with the same BADGE_GAP separator.
@@ -95,6 +112,10 @@ namespace Am.Ui
         // primary still fires that one and not this one.
         var secondaryTrailingGlyph: String? = null
         var secondaryTrailingPen: UByte = 1UB
+        // Direct ARGB colour for the secondary trailing glyph. Non-null wins
+        // over secondaryTrailingPen — use when a palette pen index renders
+        // invisibly on the target surface (e.g. the git sidebar "I" glyph).
+        var secondaryTrailingColor: UInt? = null
         var secondaryTrailingClickListener: ((view: View) => Bool)? = null
         // Bitmap variant of the secondary trailing affordance, mirroring
         // `trailingBitmap` for the primary slot. When set it takes
@@ -357,6 +378,12 @@ namespace Am.Ui
                 graphics.setForegroundPen(this.textPen)
             }
 
+            // On hover, switch the row text to the high-contrast hover colour
+            // (e.g. white on the git sidebar's blue-green hover bg, where the
+            // resting muted pen is hard to read).
+            if (this.hovered && this.hoverTextColor != null) {
+                graphics.setForegroundColor(this.hoverTextColor as UInt)
+            }
             if (this.shrinkable) {
                 // Fit the text into whatever width the row actually gave
                 // us, with a trailing "..." — (0,0) here is the border
@@ -391,6 +418,8 @@ namespace Am.Ui
             // Bitmap variant takes precedence over the text glyph. Same
             // hit-zone math, same hover gating; consumers either set
             // the bitmap OR the glyph for any given Label.
+            var pad = this.trailingHoverBackgroundPad
+            var glyphMidY = this.rowMidGlyphY(graphics)
             if (this.hovered && this.trailingBitmap != null) {
                 var btx = this.trailingGlyphX(graphics)
                 var bw = this.trailingBitmap.width.toShort()
@@ -398,36 +427,190 @@ namespace Am.Ui
                 // Centre vertically in the row, same as the leading bitmap.
                 var tContentH = this.height.toShort() - this.margin.top - this.margin.bottom - this.borderWidths.top - this.borderWidths.bottom
                 var btY = this.borderWidths.top + (tContentH - bh) / 2S
-                if (this.trailingHovered && this.trailingHoverBackgroundPen != 0UB) {
-                    var pad = this.trailingHoverBackgroundPad
-                    graphics.setForegroundPen(this.trailingHoverBackgroundPen)
-                    graphics.fillRect(btx - pad, btY - pad, btx + bw - 1S + pad, btY + bh - 1S + pad)
+                if (this.trailingHovered) {
+                    this.paintHoverButton(graphics, btx - pad, btx + bw - 1S + pad, this.trailingHoverBackgroundPen, this.trailingHoverBackgroundColor)
                 }
                 graphics.drawBitmap(this.trailingBitmap, btx, btY, bw, bh)
             } else if (this.hovered && this.trailingGlyph != null) {
                 var tx = this.trailingGlyphX(graphics)
-                if (this.trailingHovered && this.trailingHoverBackgroundPen != 0UB) {
-                    var pad = this.trailingHoverBackgroundPad
-                    var gw = graphics.calculateStringWidth(this.trailingGlyph).toShort()
-                    var fh = graphics.getCurrentFontSize().toShort()
-                    graphics.setForegroundPen(this.trailingHoverBackgroundPen)
-                    graphics.fillRect(tx - pad, textY - fh + 2S, tx + gw - 1S + pad, textY + pad)
+                var gw = graphics.calculateStringWidth(this.trailingGlyph).toShort()
+                if (this.trailingHovered) {
+                    this.paintHoverButton(graphics, tx - pad, tx + gw - 1S + pad, this.trailingHoverBackgroundPen, this.trailingHoverBackgroundColor)
                 }
                 graphics.setForegroundPen(this.trailingPen)
-                graphics.drawString(this.trailingGlyph, tx, textY)
+                graphics.drawString(this.trailingGlyph, tx, glyphMidY)
+            }
+            // Equal-width secondary button box (matches the primary's width,
+            // sits just to its left) when enabled; otherwise the tight
+            // glyph-width slot. eqLeft < 0 means "not in equal mode".
+            var eqLeft = -1S
+            var eqW = 0S
+            if (this.equalTrailingButtons) {
+                eqLeft = this.secondaryButtonLeft(graphics)
+                if (eqLeft >= 0S) {
+                    eqW = this.primaryButtonW(graphics)
+                }
             }
             if (this.hovered && this.secondaryTrailingBitmap != null) {
-                var sbx = this.secondaryTrailingGlyphX(graphics)
                 var sbw = this.secondaryTrailingBitmap.width.toShort()
                 var sbh = this.secondaryTrailingBitmap.height.toShort()
                 var sContentH = this.height.toShort() - this.margin.top - this.margin.bottom - this.borderWidths.top - this.borderWidths.bottom
                 var sbY = this.borderWidths.top + (sContentH - sbh) / 2S
+                var sbx = this.secondaryTrailingGlyphX(graphics)
+                var boxL = sbx - pad
+                var boxR = sbx + sbw - 1S + pad
+                if (eqLeft >= 0S) {
+                    boxL = eqLeft
+                    boxR = eqLeft + eqW - 1S
+                    sbx = eqLeft + (eqW - sbw) / 2S
+                }
+                if (this.secondaryTrailingHovered) {
+                    this.paintHoverButton(graphics, boxL, boxR, this.secondaryTrailingHoverBackgroundPen, this.secondaryTrailingHoverBackgroundColor)
+                }
                 graphics.drawBitmap(this.secondaryTrailingBitmap, sbx, sbY, sbw, sbh)
             } else if (this.hovered && this.secondaryTrailingGlyph != null) {
+                var sgw = graphics.calculateStringWidth(this.secondaryTrailingGlyph).toShort()
                 var sx = this.secondaryTrailingGlyphX(graphics)
-                graphics.setForegroundPen(this.secondaryTrailingPen)
-                graphics.drawString(this.secondaryTrailingGlyph, sx, textY)
+                var boxL2 = sx - pad
+                var boxR2 = sx + sgw - 1S + pad
+                if (eqLeft >= 0S) {
+                    boxL2 = eqLeft
+                    boxR2 = eqLeft + eqW - 1S
+                    sx = eqLeft + (eqW - sgw) / 2S
+                }
+                if (this.secondaryTrailingHovered) {
+                    this.paintHoverButton(graphics, boxL2, boxR2, this.secondaryTrailingHoverBackgroundPen, this.secondaryTrailingHoverBackgroundColor)
+                }
+                var stc: UInt? = this.secondaryTrailingColor
+                if (stc != null) {
+                    graphics.setForegroundColor(stc as UInt)
+                } else {
+                    graphics.setForegroundPen(this.secondaryTrailingPen)
+                }
+                // Centre the glyph vertically in the row (matches the "+"
+                // bitmap) rather than top-aligning with the file text.
+                graphics.drawString(this.secondaryTrailingGlyph, sx, glyphMidY)
             }
+        }
+
+        // Width (paint-space) of the primary trailing affordance's hover
+        // button = its glyph/bitmap width plus the hover pad on each side.
+        private fun primaryButtonW(graphics: Graphics): Short {
+            var p = this.trailingHoverBackgroundPad
+            if (this.trailingBitmap != null) {
+                return this.trailingBitmap.width.toShort() + p + p
+            }
+            if (this.trailingGlyph != null) {
+                return graphics.calculateStringWidth(this.trailingGlyph).toShort() + p + p
+            }
+            return 0S
+        }
+
+        // Left x (paint-space) of the equal-width secondary button — a box the
+        // same width as the primary's, sitting a small gap to its left. -1
+        // when there's no primary affordance to align to.
+        private fun secondaryButtonLeft(graphics: Graphics): Short {
+            var primaryX = this.trailingGlyphX(graphics)
+            if (primaryX < 0S) {
+                return -1S
+            }
+            var pw = this.primaryButtonW(graphics)
+            var primaryBoxLeft = primaryX - this.trailingHoverBackgroundPad
+            var boxRight = primaryBoxLeft - 2S
+            return (boxRight - pw) + 1S
+        }
+
+        // Mouse-side (Graphics-free) mirrors of the two helpers above.
+        private fun primaryButtonWFromWindow(): Short {
+            var p = this.trailingHoverBackgroundPad
+            if (this.trailingBitmap != null) {
+                return this.trailingBitmap.width.toShort() + p + p
+            }
+            if (this.trailingGlyph != null) {
+                var vc = this.getViewContext()
+                if (vc != null) {
+                    var win = vc.getWindow()
+                    var f = this.getUsedFont()
+                    return win.calculateStringWidth(f, this.trailingGlyph).toShort() + p + p
+                }
+            }
+            return 0S
+        }
+
+        private fun secondaryButtonLeftFromWindow(): Short {
+            var primaryX = this.trailingGlyphXFromWindow()
+            if (primaryX < 0S) {
+                return -1S
+            }
+            var pw = this.primaryButtonWFromWindow()
+            var primaryBoxLeft = primaryX - this.trailingHoverBackgroundPad
+            var boxRight = primaryBoxLeft - 2S
+            return (boxRight - pw) + 1S
+        }
+
+        // Left/right x of the secondary affordance's hit zone (window-space).
+        // In equal-buttons mode this is the equal-width box; otherwise it runs
+        // from the secondary glyph's x up to the primary trailing glyph's x.
+        private fun secondaryHitLeft(): Short {
+            if (this.equalTrailingButtons) {
+                var bl = this.secondaryButtonLeftFromWindow()
+                if (bl >= 0S) {
+                    return bl
+                }
+            }
+            return this.secondaryTrailingGlyphXFromWindow()
+        }
+
+        private fun secondaryHitRight(): Short {
+            if (this.equalTrailingButtons) {
+                var bl = this.secondaryButtonLeftFromWindow()
+                if (bl >= 0S) {
+                    return bl + this.primaryButtonWFromWindow()
+                }
+            }
+            var sRight = this.trailingGlyphXFromWindow()
+            if (sRight < 0S) {
+                sRight = this.width.toShort()
+                if (this.badgeGlyph != null) {
+                    var bx = this.badgeGlyphXFromWindow()
+                    if (bx >= 0S) {
+                        sRight = bx
+                    }
+                }
+            }
+            return sRight
+        }
+
+        // Y at which a hover glyph should be drawn so it sits vertically
+        // centred in the row's content box (drawString takes the glyph-box
+        // top). getCurrentFontSize() reports the LINE SKIP, but the rendered
+        // glyph occupies only the upper ~ascent part of that line box — so
+        // centring by the full line height leaves the glyph riding high.
+        // Centre on the visible glyph height (~3/4 of the line skip ≈ the
+        // cap/ascent), which nudges it down onto the true middle.
+        private fun rowMidGlyphY(graphics: Graphics): Short {
+            var contentH = this.height.toShort() - this.margin.top - this.margin.bottom - this.borderWidths.top - this.borderWidths.bottom
+            var lineSkip = graphics.getCurrentFontSize().toShort()
+            var glyphH = (lineSkip * 3S) / 4S
+            return this.borderWidths.top + (contentH - glyphH) / 2S
+        }
+
+        // Fill a full-content-height "button" background between x1..x2 for a
+        // hover affordance, by colour (wins) or pen. No-op if neither is set.
+        private fun paintHoverButton(graphics: Graphics, x1: Short, x2: Short, pen: UByte, color: UInt?) {
+            var col: UInt? = color
+            if (col == null && pen == 0UB) {
+                return
+            }
+            var contentH = this.height.toShort() - this.margin.top - this.margin.bottom - this.borderWidths.top - this.borderWidths.bottom
+            var y1 = this.borderWidths.top
+            var y2 = this.borderWidths.top + contentH - 1S
+            if (col != null) {
+                graphics.setForegroundColor(col as UInt)
+            } else {
+                graphics.setForegroundPen(pen)
+            }
+            graphics.fillRect(x1, y1, x2, y2)
         }
 
         // X coordinate where the secondary trailing glyph starts.
@@ -643,6 +826,19 @@ namespace Am.Ui
                         this.trailingHovered = newTrailing
                         this.requestRepaint()
                     }
+                    // Secondary-slot hover — its zone runs from the secondary
+                    // glyph's x up to the primary trailing glyph's x (so the
+                    // two icons light independently as the cursor moves).
+                    var newSecondary = false
+                    if (inside && (this.secondaryTrailingGlyph != null || this.secondaryTrailingBitmap != null)) {
+                        var sxm = this.secondaryHitLeft()
+                        var sRightm = this.secondaryHitRight()
+                        if (sxm >= 0S && x >= sxm && x < sRightm) { newSecondary = true }
+                    }
+                    if (newSecondary != this.secondaryTrailingHovered) {
+                        this.secondaryTrailingHovered = newSecondary
+                        this.requestRepaint()
+                    }
                 }
                 // Return false so sibling labels also see the move event
                 // and can clear their own hover state.
@@ -684,17 +880,8 @@ namespace Am.Ui
                 // trailing glyph's x (so a click on the primary still
                 // routes to the primary).
                 if (this.hovered && (this.secondaryTrailingGlyph != null || this.secondaryTrailingBitmap != null)) {
-                    var sx = this.secondaryTrailingGlyphXFromWindow()
-                    var sRight = this.trailingGlyphXFromWindow()
-                    if (sRight < 0S) {
-                        sRight = this.width.toShort()
-                        if (this.badgeGlyph != null) {
-                            var bx2 = this.badgeGlyphXFromWindow()
-                            if (bx2 >= 0S) {
-                                sRight = bx2
-                            }
-                        }
-                    }
+                    var sx = this.secondaryHitLeft()
+                    var sRight = this.secondaryHitRight()
                     if (sx >= 0S && x >= sx && x < sRight) {
                         var scb = this.secondaryTrailingClickListener
                         if (scb != null) {

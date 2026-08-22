@@ -98,6 +98,14 @@ namespace Am.Ui
         // render path.
         var useOffscreen: Bool = false
 
+        // When true, every paint does a full direct renderContent — NOT the
+        // incremental dirty-line path (which leaves cursor traces when the
+        // editor sits in a movable/offset layer such as a ModalDialog, because
+        // its erase rects assume a fixed window position) and NOT the offscreen
+        // path (which composites blank inside a layer). Full-render each paint
+        // composes correctly there, at the cost of redrawing the visible area.
+        var alwaysFullRepaint: Bool = false
+
         // One String per line. Always contains at least one entry (an
         // empty string for the initial "" state) so cursor maths can
         // assume currentLine() is non-null.
@@ -138,6 +146,18 @@ namespace Am.Ui
         var selAnchorCol: Int  = -1
         private var selDragging: Bool = false
         var selMode: Int = 0
+
+        // Selection/paging style, set by the host (AmIde's
+        // HighlightedTextEditor reads AmIde.ShortcutsConfig each keypress).
+        //   selectionShiftHold = true  → HOLD SHIFT: Shift+arrows extend a
+        //     flowing selection from an anchor (Mac/PC convention).
+        //   selectionShiftHold = false → TOGGLE CTRL+B (Amiga): Ctrl+B arms
+        //     the anchor, Shift+Up/Down page, Shift+Left/Right word-skip.
+        //   shiftArrowsPage → in HOLD-SHIFT mode, keep Shift+Up/Down paging
+        //     (instead of vertical select). Dedicated PageUp/PageDown keys
+        //     (keyCode 74/75) always page in either style.
+        var selectionShiftHold: Bool = false
+        var shiftArrowsPage: Bool = false
 
         // True iff a non-collapsed selection currently exists. Used
         // by the render pass and by the IDE chrome (e.g. to gray out
@@ -1511,6 +1531,46 @@ namespace Am.Ui
         // the pen switch lands between segments. Tab cells in the
         // selection get a fillRect because drawString skips them; the
         // `rowTop` / `rowBottom` params bound that rect vertically.
+        // Above this length a line is clipped to the visible column window
+        // before drawing. A full-line drawString of a pathologically long
+        // line (e.g. a 25KB+ minified-JSON line) builds a TTF texture wider
+        // than SDL can allocate, which renders as garbage / nothing. Normal
+        // code lines stay well under this and draw whole (no clip overhead).
+        private static const LONG_LINE_CLIP_COLS: Int = 1000
+
+        // Draw a plain (tab-free, single-bg) run starting at pixel `x`, but
+        // only the portion inside the horizontal viewport. Short runs draw
+        // whole; very long runs are clipped to [scrollPixelX, +viewportWidth]
+        // so the built glyph texture stays small.
+        private fun drawClippedRun(graphics: Graphics, text: String, x: Short, y: Short) {
+            var len = text.length()
+            if (len <= TextEditor.LONG_LINE_CLIP_COLS) {
+                graphics.drawString(text, x, y)
+                return
+            }
+            var leftPx = this.scrollPixelX
+            var rightPx = this.scrollPixelX + this.viewportWidth()
+            var firstCol = this.colForPixelX(text, leftPx)
+            var lastCol = this.colForPixelX(text, rightPx) + 2
+            if (firstCol < 0) {
+                firstCol = 0
+            }
+            if (lastCol > len) {
+                lastCol = len
+            }
+            if (lastCol <= firstCol) {
+                return
+            }
+            var drawX = x
+            if (firstCol > 0) {
+                var f = this.getUsedFont()
+                if (f != null) {
+                    drawX = x + this.measureLineWidthF(f, text.substring(0UI, firstCol.toUInt()))
+                }
+            }
+            graphics.drawString(text.substring(firstCol.toUInt(), (lastCol - firstCol).toUInt()), drawX, y)
+        }
+
         open fun drawLine(graphics: Graphics, line: String, lineIndex: Int, x: Short, y: Short, rowTop: Short, rowBottom: Short) {
             graphics.setForegroundPen(this.textPen)
             var selStart = this.selStartColOnLine(lineIndex)
@@ -1553,7 +1613,7 @@ namespace Am.Ui
             // Fast path: no selection on this line, no tabs.
             if (!hasInLine && line.indexOf("\t") < 0) {
                 graphics.setBackgroundPen(this.backgroundPen)
-                graphics.drawString(line, x, y)
+                this.drawClippedRun(graphics, line, x, y)
                 return
             }
 
@@ -1814,7 +1874,7 @@ namespace Am.Ui
             var curW = this.width.toInt()
             var curH = this.height.toInt()
             var sizeChanged = curW != this.lastPaintWidth || curH != this.lastPaintHeight
-            var forceFull = graphics.shouldRepaintAll() || this.pendingFullRepaint || this.dirtyLineFrom < 0 || sizeChanged
+            var forceFull = this.alwaysFullRepaint || graphics.shouldRepaintAll() || this.pendingFullRepaint || this.dirtyLineFrom < 0 || sizeChanged
             if (this.useOffscreen) {
                 this.renderViaOffscreen(graphics)
             } else if (forceFull) {
@@ -2225,29 +2285,77 @@ namespace Am.Ui
             if (isArrow && (this.selMode == 1 || this.hasSelection())) {
                 this.forceFullRepaint()
             }
-            // AmigaOS raw key codes for arrows. The native handler
-            // tags shifted arrows with keyChar=1 — we route Shift+Up
-            // and Shift+Down to page navigation (the Amiga keyboard
-            // has no dedicated PgUp/PgDn keys; this matches the
-            // long-standing CED convention).
-            if (keyCode == 76US && keyChar == 1US) {
+            // Dedicated PageUp / PageDown keys (native maps them to keyCode
+            // 74 / 75). Always page, in either selection style.
+            if (keyCode == 74US) {
                 this.pageUp()
                 return true
             }
-            if (keyCode == 77US && keyChar == 1US) {
+            if (keyCode == 75US) {
                 this.pageDown()
                 return true
             }
-            // Shift+Left / Shift+Right — same keyChar=1 shift marker
-            // as the page-nav arrows. Jumps several cols at a time,
-            // clamped to the line — no wrap into the prev/next line.
-            if (keyCode == 79US && keyChar == 1US) {
-                this.skipLeft()
-                return true
-            }
-            if (keyCode == 78US && keyChar == 1US) {
-                this.skipRight()
-                return true
+            // The native handler tags shifted arrows with keyChar=1.
+            var shifted = keyChar == 1US
+            if (this.selectionShiftHold) {
+                // HOLD-SHIFT selection (Mac/PC): Shift+arrow extends a
+                // flowing selection from an anchor planted on the first
+                // shifted arrow; a plain arrow collapses it. When
+                // shiftArrowsPage is on, Shift+Up/Down page instead.
+                if (shifted && (keyCode == 76US || keyCode == 77US) && this.shiftArrowsPage) {
+                    if (keyCode == 76US) {
+                        this.pageUp()
+                    } else {
+                        this.pageDown()
+                    }
+                    return true
+                }
+                if (shifted && isArrow) {
+                    if (this.selMode == 0) {
+                        this.selMode = 1
+                        this.selAnchorLine = this.cursorLine
+                        this.selAnchorCol = this.cursorCol
+                    }
+                    if (keyCode == 76US) {
+                        this.moveCursorUp()
+                    } else if (keyCode == 77US) {
+                        this.moveCursorDown()
+                    } else if (keyCode == 79US) {
+                        this.moveCursorLeft()
+                    } else if (keyCode == 78US) {
+                        this.moveCursorRight()
+                    }
+                    this.forceFullRepaint()
+                    this.requestRepaint()
+                    return true
+                }
+                // Plain (unshifted) arrow collapses an active shift-selection
+                // before moving; falls through to the movement below.
+                if (isArrow && this.selMode == 1) {
+                    this.selMode = 0
+                    this.clearSelection()
+                }
+            } else {
+                // TOGGLE CTRL+B (Amiga): Ctrl+B arms the anchor (above);
+                // Shift+Up/Down page, Shift+Left/Right word-skip — the
+                // long-standing CED convention (no dedicated PgUp/PgDn on
+                // an Amiga keyboard).
+                if (keyCode == 76US && shifted) {
+                    this.pageUp()
+                    return true
+                }
+                if (keyCode == 77US && shifted) {
+                    this.pageDown()
+                    return true
+                }
+                if (keyCode == 79US && shifted) {
+                    this.skipLeft()
+                    return true
+                }
+                if (keyCode == 78US && shifted) {
+                    this.skipRight()
+                    return true
+                }
             }
             if (keyCode == 79US) {
                 this.moveCursorLeft()

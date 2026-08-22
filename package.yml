@@ -77,6 +77,32 @@ platforms:
       # file or extra build rule is needed.
       - -framework
       - AppKit
+  # Headless SDL variant for automated UI tests. Like linux-x64/linux-ppc32 it's a
+  # self-contained COPY of macos-arm's native tree (src/native-c/mac-sim/, includes
+  # rewritten to <mac-sim/...>), `extends: libc` so dependency natives (am-lang-core
+  # etc., which only ship a libc/ dir) resolve — amlc's `extends` is one level, so
+  # `extends: macos-arm` would miss them. Only Window.c + Screen.c differ: they render
+  # into an in-memory ARGB surface via SDL's software renderer (dummy video driver ->
+  # no window/display), reusing the copied LayerGraphics / Font (SDL_ttf) / Bitmap.
+  # The extra Am.Ui.Tests.Framebuffer accessor reads the surface + dumps it to TGA.
+  #
+  # SDL2/SDL2_ttf go in gccAdditionalLibraries (emitted AFTER the objects, and unlike
+  # additionalLinkerFlags these DO reach the test-executable link). `-L` for Homebrew
+  # and `-framework AppKit` (macos-arm Window.c's Cocoa menu bridge) go in
+  # gccAdditionalOptions, which amlc applies to both the compile and the link line.
+  - id: mac-sim
+    extends: libc
+    gccCommand: gcc -O0
+    gccAdditionalOptions:
+      - -DAM_UI_LINUX_SDL_TTF
+      - -w
+      - -I/opt/homebrew/include
+      - -L/opt/homebrew/lib
+      - -framework
+      - AppKit
+    gccAdditionalLibraries:
+      - SDL2
+      - SDL2_ttf
   # Linux desktop backend on SDL2 — same native impl as macos-arm
   # (src/native-c/linux-x64/, copied from macos-arm). The Cocoa menu
   # bridge + NSOpenPanel folder requester are gated behind __APPLE__,
@@ -90,6 +116,7 @@ platforms:
     gccCommand: gcc -O2
     gccAdditionalOptions:
       - -DAM_UI_LINUX_SDL_TTF
+      - -w
       # AM_UI_LINUX_GTK switches Window.c to a GTK shell (real
       # GtkMenuBar) hosting the SDL renderer in a GtkDrawingArea.
       # Remove this one define to fall back to the pure-SDL window
@@ -163,6 +190,7 @@ platforms:
     gccCommand: powerpc-linux-gnu-gcc -O2
     gccAdditionalOptions:
       - -DAM_UI_LINUX_SDL_TTF
+      - -w
       - -DAM_UI_LINUX_GTK
       - -I/sysroot/usr/include/gtk-3.0
       - -I/sysroot/usr/include/pango-1.0
@@ -223,6 +251,9 @@ buildTargets:
     features: ["floatingPoint"]
   - id: macos-arm
     platform: macos-arm
+    features: ["floatingPoint"]
+  - id: mac-sim
+    platform: mac-sim
     features: ["floatingPoint"]
   - id: linux-x64
     platform: linux-x64

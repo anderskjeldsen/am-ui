@@ -19,6 +19,14 @@ namespace Am.Ui.Tests
         import Am.Tests
 
         test buttonsRenderInsideTheirBounds() {
+            // Relies on HeadlessPainter's pen-index buffer + the amigaos-sim fixed
+            // 8px font (sparse "only widget pixels are set" model). mac-sim renders
+            // a full ARGB frame instead, so this assertion can't hold there — gate
+            // to amigaos-sim. mac-sim rendering is covered by FramebufferRenderTest.
+            if (Runtime.getPlatform() != "amigaos-sim") {
+                return
+            }
+
             var window = Window.openWindow(0S, 0S, 150US, 100US, null, null)
 
             // Mirror AppLauncher: VStack root with default padding,
@@ -90,6 +98,12 @@ namespace Am.Ui.Tests
         // tallest run of label pixels (pen 1) bounded above by a pen-0 pixel
         // would shrink below 8.
         test buttonTextRenders8PixelsHigh() {
+            // amigaos-sim only — see buttonsRenderInsideTheirBounds (pen-index /
+            // fixed-8px-font model doesn't apply to mac-sim's ARGB rendering).
+            if (Runtime.getPlatform() != "amigaos-sim") {
+                return
+            }
+
             var window = Window.openWindow(0S, 0S, 150US, 100US, null, null)
 
             var root = new VStack(0S)

@@ -1,0 +1,86 @@
+namespace Am.Ui.Tests
+{
+    // Render test that reads the framebuffer VIA THE SCREEN, not the Window.
+    // On mac-sim the Screen is a virtual display that owns the composited
+    // framebuffer; a Window opened on it blits its content onto the Screen. The
+    // Am.Ui.Tests.Screenshot helper reads the Screen's display surface through
+    // the mac-sim Screen native — so pixel capture is a Screen (platform)
+    // concern and am-ui's Window API stays clean.
+    class ScreenshotRenderTest {
+        import Am.Lang
+        import Am.Ui
+        import Am.Tests
+
+        test rendersWindowOntoScreenDisplay() {
+            if (Runtime.getPlatform() != "mac-sim") {
+                return
+            }
+
+            // Open a 640x400 virtual display. Screen.open requires a non-null
+            // palette; set the pens the widgets use (0 bg, 1 text, 2 border) so
+            // the assertions below have known colours.
+            var systemPens = new UByte[12]
+            var palette = new Palette(16US)
+            palette.setPacked(0, 0x2D2D30UI)
+            palette.setPacked(1, 0xD4D4D4UI)
+            palette.setPacked(2, 0x808080UI)
+            var screen = Screen.openScreen(640, 400, 8, 0, "headless", systemPens, palette)
+
+            // Open a window ON the screen; it composites onto the display.
+            var window = Window.openWindow(0S, 0S, 640US, 400US, screen, null)
+
+            var root = new VStack(6S)
+            root.setDefaultPadding()
+            root.growX = 1UB
+            root.growY = 1UB
+
+            var label = new Label("Screen display OK")
+            root.addChild(label)
+
+            var btn = new Button("OK", (v) => { return true })
+            btn.setDefaultPadding()
+            btn.setDefaultBorder()
+            root.addChild(btn)
+
+            window.setRootView(root)
+            window.layout()
+            window.repaint()
+
+            // Composite the painted window onto the Screen's display, then read
+            // the framebuffer OUT OF THE SCREEN.
+            Screenshot.renderNow(window)
+            var dumped = Screenshot.dumpTga(screen, "/tmp/amui-screen.tga")
+
+            var bg = 0xFF2D2D30UI      // window/panel background (default pen 0)
+            var black = 0xFF000000UI   // uncovered virtual-display clear colour
+            var windowPixels = 0
+            var widgetPixels = 0
+            var y = 0S
+            while (y < 400S) {
+                var x = 0S
+                while (x < 640S) {
+                    var argb = Screenshot.getPixelARGB(screen, x, y)
+                    if (argb == bg) {
+                        windowPixels = windowPixels + 1
+                    }
+                    if (argb != bg && argb != black && argb != 0UI) {
+                        widgetPixels = widgetPixels + 1
+                    }
+                    x = x + 1S
+                }
+                y = y + 1S
+            }
+
+            window.close()
+
+            ("[screenshot] windowBgPx=" + windowPixels.toString()
+                + " widgetPx=" + widgetPixels.toString()).println()
+
+            Assert.assertTrue(dumped)
+            // The window covered the display (its background is on the screen).
+            Assert.assertTrue(windowPixels > 100000)
+            // And the widgets (text / borders) composited onto the display too.
+            Assert.assertTrue(widgetPixels > 300)
+        }
+    }
+}

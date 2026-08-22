@@ -1,0 +1,440 @@
+namespace Am.Ui
+{
+    // A selected slice within one WrappedTextView member of a
+    // TextSelectionGroup: from (startLine,startCol) to (endLine,endCol),
+    // both in wrapped-line / char-column coordinates.
+    class TextSelRange (
+        var startLine: Int,
+        var startCol: Int,
+        var endLine: Int,
+        var endCol: Int,
+    ) {
+        import Am.Lang
+    }
+
+    // Coordinates text selection ACROSS several WrappedTextView "bubbles"
+    // (e.g. the chat's per-message rows) so a single drag can select a
+    // range spanning multiple views, and copy concatenates their text.
+    //
+    // Each bubble is registered in visual (top-to-bottom) order. A bubble
+    // that has `selectionGroup` set delegates its mouse/keyboard/paint
+    // selection handling here instead of using its own per-view anchor.
+    //
+    // Anchor = where the drag began; end = the current drag point. Reading
+    // order compares by (member index, wrapped line, char column), so a
+    // drag up OR down normalizes correctly.
+    class TextSelectionGroup {
+        import Am.Lang
+        import Am.Collections
+
+        private var members: List<WrappedTextView> = new List<WrappedTextView>()
+
+        private var anchor: WrappedTextView? = null
+        private var anchorLine: Int = 0
+        private var anchorCol: Int = 0
+        private var endView: WrappedTextView? = null
+        private var endLine: Int = 0
+        private var endCol: Int = 0
+        var selecting: Bool = false
+
+        // The bubble index band currently highlighted, so extending or
+        // clearing a selection only invalidates the bubbles whose slice
+        // actually changed (not every message in a long transcript).
+        private var bandLo: Int = -1
+        private var bandHi: Int = -1
+
+        // The drag is followed through the window-level mouse stream, not
+        // per-view dispatch: SDL keeps delivering moves (button-held capture)
+        // even when the cursor leaves a bubble or the app window, so a drag
+        // can cross bubbles and auto-scroll past the viewport fold.
+        private var win: Window? = null
+        private var listener: MouseEventListener? = null
+        // Optional: the ScrollView the bubbles live in, so the drag can
+        // auto-scroll when the cursor reaches a viewport edge. Set by the
+        // owner (e.g. ChatGptView); null disables auto-scroll.
+        var scrollView: ScrollView? = null
+
+        // Auto-scroll geometry: within EDGE px of a viewport edge, scroll by
+        // STEP px per move event toward the cursor.
+        private static var EDGE: Short = 26S
+        private static var STEP: Short = 26S
+
+        // Drop all members + any live selection. Call before re-rendering a
+        // transcript so the group re-registers bubbles in fresh visual order.
+        fun reset() {
+            this.clearSelection()
+            this.members = new List<WrappedTextView>()
+        }
+
+        // Register a bubble at the next visual position. Each view is created
+        // fresh and registered exactly once, so no dedup is needed; the stored
+        // index is how the group orders members without object identity compares.
+        fun register(m: WrappedTextView) {
+            if (m == null) {
+                return
+            }
+            m.selectionGroupIndex = this.members.getSize()
+            this.members.add(m)
+        }
+
+        private fun indexOf(m: WrappedTextView?): Int {
+            if (m == null) {
+                return -1
+            }
+            var idx = m.selectionGroupIndex
+            if (idx < 0 || idx >= this.members.getSize()) {
+                return -1
+            }
+            return idx
+        }
+
+        private fun repaintRange(lo: Int, hi: Int) {
+            var a = lo
+            var b = hi
+            if (a < 0) {
+                a = 0
+            }
+            if (b > this.members.getSize() - 1) {
+                b = this.members.getSize() - 1
+            }
+            var i = a
+            while (i <= b) {
+                this.members.get(i).requestRepaint()
+                i = i + 1
+            }
+        }
+
+        fun clearSelection() {
+            if (this.bandLo >= 0) {
+                this.repaintRange(this.bandLo, this.bandHi)
+            }
+            this.anchor = null
+            this.endView = null
+            this.selecting = false
+            this.bandLo = -1
+            this.bandHi = -1
+        }
+
+        fun beginAt(m: WrappedTextView, line: Int, col: Int, w: Window?) {
+            this.clearSelection()
+            this.anchor = m
+            this.anchorLine = line
+            this.anchorCol = col
+            this.endView = m
+            this.endLine = line
+            this.endCol = col
+            this.selecting = true
+            var idx = this.indexOf(m)
+            this.bandLo = idx
+            this.bandHi = idx
+            this.ensureWindowListener(w)
+            m.requestRepaint()
+        }
+
+        // Subscribe to the window's global mouse stream once, lazily, on the
+        // first drag. The listener stays for the group's life; it no-ops when
+        // no drag is active (selecting == false).
+        private fun ensureWindowListener(w: Window?) {
+            if (w == null || this.listener != null) {
+                return
+            }
+            this.win = w
+            var self = this
+            var ml = new MouseEventListener()
+            ml.listener = (me) => {
+                self.onWindowMouse(me)
+                return false
+            }
+            this.listener = ml
+            w.addMouseEventListener(ml)
+        }
+
+        // Window-level mouse handler. NOT private — the listener lambda is a
+        // separate inner class that can't reach private members (per the
+        // AmLang lambda scoping rule ScrollView documents).
+        fun onWindowMouse(me: MouseEvent) {
+            if (!this.selecting) {
+                return
+            }
+            if (me.type == MouseEventType.move) {
+                // autoScroll repaints itself (scrollByPixels -> forceRepaintNow).
+                var scrolled = this.autoScroll(me.y)
+                var changed = this.updateEndFromWindow(me.x, me.y)
+                // Only re-render when the selection actually changed (or a
+                // scroll revealed new rows). The per-pixel move stream fires
+                // far more often than the selection moves to a new line/col;
+                // repainting the whole transcript every move throttled move
+                // delivery and made a fast drag lag behind the cursor. Going
+                // through the ScrollView invalidates its cached content
+                // offscreen; a plain window repaint would blit the stale bubble.
+                if (changed && !scrolled) {
+                    var sv = this.scrollView
+                    if (sv != null) {
+                        sv.refreshNow()
+                    } else {
+                        var w = this.win
+                        if (w != null) {
+                            w.repaint()
+                        }
+                    }
+                }
+            } else if (me.type == MouseEventType.up) {
+                this.selecting = false
+            }
+        }
+
+        // Scroll the transcript when the drag cursor reaches a viewport edge,
+        // so a selection can extend past the visible fold.
+        private fun autoScroll(wy: Short): Bool {
+            var sv = this.scrollView
+            if (sv == null) {
+                return false
+            }
+            var r = sv.computeWindowRect()
+            var top = r.y.toInt()
+            var bottom = r.y.toInt() + r.height.toInt()
+            var edge = TextSelectionGroup.EDGE.toInt()
+            if (wy.toInt() < top + edge) {
+                return sv.scrollByPixels(0S - TextSelectionGroup.STEP)
+            } else if (wy.toInt() > bottom - edge) {
+                return sv.scrollByPixels(TextSelectionGroup.STEP)
+            }
+            return false
+        }
+
+        // Resolve a window-space drag point to (member, line, col) and set it
+        // as the selection end. Members' computeWindowRect() is the un-scrolled
+        // layout position, so the scroll offset is added to `wy` to compare in
+        // the same (content) frame the members live in.
+        private fun updateEndFromWindow(wx: Short, wy: Short): Bool {
+            if (this.members.getSize() == 0) {
+                return false
+            }
+            var sy = 0
+            var sv = this.scrollView
+            if (sv != null) {
+                sy = sv.getScrollY().toInt()
+            }
+            var cy = wy.toInt() + sy
+            var target: WrappedTextView? = null
+            var i = 0
+            while (i < this.members.getSize()) {
+                var m = this.members.get(i)
+                var r = m.computeWindowRect()
+                var localY = cy - r.y.toInt()
+                if (localY >= 0 && localY < r.height.toInt()) {
+                    target = m
+                    i = this.members.getSize()
+                } else {
+                    i = i + 1
+                }
+            }
+            // No member under the cursor. Only clamp when the cursor is past
+            // the very top or bottom of the transcript (so a drag off either
+            // end still selects to it). For an internal gap between bubbles,
+            // hold the current end steady rather than jumping to a far member.
+            if (target == null) {
+                var firstR = this.members.get(0).computeWindowRect()
+                var lastM = this.members.get(this.members.getSize() - 1)
+                var lastR = lastM.computeWindowRect()
+                if (cy < firstR.y.toInt()) {
+                    target = this.members.get(0)
+                } else if (cy >= lastR.y.toInt() + lastR.height.toInt()) {
+                    target = lastM
+                } else {
+                    return false
+                }
+            }
+            var tr = target.computeWindowRect()
+            var ly = cy - tr.y.toInt()
+            var lx = wx.toInt() - tr.x.toInt()
+            var line = target.yToLine(ly.toShort())
+            var col = target.xToCol(line, lx.toShort())
+            return this.extendTo(target, line, col)
+        }
+
+        // Returns true if the selection end actually moved (so the caller can
+        // skip a repaint when a mouse-move lands on the same line/column — the
+        // per-pixel move stream fires far more often than the selection changes).
+        fun extendTo(m: WrappedTextView, line: Int, col: Int): Bool {
+            if (!this.selecting) {
+                return false
+            }
+            if (this.indexOf(this.endView) == this.indexOf(m) && this.endLine == line && this.endCol == col) {
+                return false
+            }
+            this.endView = m
+            this.endLine = line
+            this.endCol = col
+            var aIdx = this.indexOf(this.anchor)
+            var eIdx = this.indexOf(m)
+            var nlo = aIdx
+            var nhi = aIdx
+            if (eIdx < nlo) {
+                nlo = eIdx
+            }
+            if (eIdx > nhi) {
+                nhi = eIdx
+            }
+            // Repaint the union of the previous highlight band and the new one
+            // so bubbles the drag just left get their highlight cleared.
+            var rlo = nlo
+            var rhi = nhi
+            if (this.bandLo >= 0 && this.bandLo < rlo) {
+                rlo = this.bandLo
+            }
+            if (this.bandHi > rhi) {
+                rhi = this.bandHi
+            }
+            this.repaintRange(rlo, rhi)
+            this.bandLo = nlo
+            this.bandHi = nhi
+            return true
+        }
+
+        fun finish() {
+            this.selecting = false
+        }
+
+        // Select the whole transcript: from the first member's start to the
+        // last member's end. Used by Cmd/Ctrl+A while a bubble is focused.
+        fun selectAll() {
+            if (this.members.getSize() == 0) {
+                return
+            }
+            var last = this.members.get(this.members.getSize() - 1)
+            var lastLine = last.lineCount() - 1
+            if (lastLine < 0) {
+                lastLine = 0
+            }
+            this.anchor = this.members.get(0)
+            this.anchorLine = 0
+            this.anchorCol = 0
+            this.endView = last
+            this.endLine = lastLine
+            this.endCol = last.lineTextAt(lastLine).length()
+            this.selecting = false
+            this.bandLo = 0
+            this.bandHi = this.members.getSize() - 1
+            this.repaintRange(0, this.members.getSize() - 1)
+            var sv = this.scrollView
+            if (sv != null) {
+                sv.refreshNow()
+            } else {
+                var w = this.win
+                if (w != null) {
+                    w.repaint()
+                }
+            }
+        }
+
+        fun hasSelection(): Bool {
+            if (this.anchor == null || this.endView == null) {
+                return false
+            }
+            if (this.indexOf(this.anchor) != this.indexOf(this.endView)) {
+                return true
+            }
+            if (this.anchorLine != this.endLine) {
+                return true
+            }
+            return this.anchorCol != this.endCol
+        }
+
+        // True when the anchor comes before (or equals) the end in reading order.
+        private fun anchorIsStart(): Bool {
+            var aIdx = this.indexOf(this.anchor)
+            var eIdx = this.indexOf(this.endView)
+            if (aIdx != eIdx) {
+                return aIdx < eIdx
+            }
+            if (this.anchorLine != this.endLine) {
+                return this.anchorLine < this.endLine
+            }
+            return this.anchorCol <= this.endCol
+        }
+
+        // The highlight slice for member `m`, or null if m is outside the
+        // selected span. Returns normalized bounds (start <= end).
+        fun rangeFor(m: WrappedTextView): TextSelRange? {
+            if (!this.hasSelection()) {
+                return null
+            }
+            var startV = this.anchor
+            var sLine = this.anchorLine
+            var sCol = this.anchorCol
+            var endV = this.endView
+            var eLine = this.endLine
+            var eCol = this.endCol
+            if (!this.anchorIsStart()) {
+                startV = this.endView
+                sLine = this.endLine
+                sCol = this.endCol
+                endV = this.anchor
+                eLine = this.anchorLine
+                eCol = this.anchorCol
+            }
+            var sIdx = this.indexOf(startV)
+            var eIdx = this.indexOf(endV)
+            var mIdx = this.indexOf(m)
+            if (mIdx < 0 || mIdx < sIdx || mIdx > eIdx) {
+                return null
+            }
+            var rsLine = 0
+            var rsCol = 0
+            if (mIdx == sIdx) {
+                rsLine = sLine
+                rsCol = sCol
+            }
+            var reLine = 0
+            var reCol = 0
+            if (mIdx == eIdx) {
+                reLine = eLine
+                reCol = eCol
+            } else {
+                reLine = m.lineCount() - 1
+                if (reLine < 0) {
+                    reLine = 0
+                }
+                reCol = m.lineTextAt(reLine).length()
+            }
+            return new TextSelRange(rsLine, rsCol, reLine, reCol)
+        }
+
+        // Concatenate the selected text across all spanned members (joined
+        // with newlines) and push it to the clipboard.
+        fun copySelectionToClipboard(win: Window) {
+            if (win == null || !this.hasSelection()) {
+                return
+            }
+            var startV = this.anchor
+            var endV = this.endView
+            if (!this.anchorIsStart()) {
+                startV = this.endView
+                endV = this.anchor
+            }
+            var sIdx = this.indexOf(startV)
+            var eIdx = this.indexOf(endV)
+            if (sIdx < 0 || eIdx < 0) {
+                return
+            }
+            var sb = new StringBuilder()
+            var first = true
+            var mi = sIdx
+            while (mi <= eIdx) {
+                var mem = this.members.get(mi)
+                var r = this.rangeFor(mem)
+                if (r != null) {
+                    var t = mem.selectedTextForRange(r.startLine, r.startCol, r.endLine, r.endCol)
+                    if (!first) {
+                        sb.addChar(10US)
+                    }
+                    sb.add(t)
+                    first = false
+                }
+                mi = mi + 1
+            }
+            win.copyToClipboard(sb.toString())
+        }
+    }
+}

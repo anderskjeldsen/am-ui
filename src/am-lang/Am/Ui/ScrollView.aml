@@ -574,6 +574,39 @@ namespace Am.Ui
             return true
         }
 
+        // Public: synchronously re-render the scrolled content now
+        // (invalidates the whole content subtree + repaints the window).
+        // Drag-selection calls this so a highlight change inside a bubble
+        // lands immediately, rather than blitting the stale offscreen.
+        fun refreshNow() {
+            this.forceRepaintNow()
+        }
+
+        // Public: current vertical scroll offset (pixels of content
+        // scrolled off the top). Lets drag-selection convert a window
+        // coordinate into the content frame.
+        fun getScrollY(): Short {
+            return this.scrollY
+        }
+
+        // Public: scroll the content by `dy` pixels (positive reveals
+        // lower content), clamped to range, repainting if it actually
+        // moved. Used by drag-selection auto-scroll when the cursor
+        // reaches a viewport edge. Returns true if the offset changed.
+        fun scrollByPixels(dy: Short): Bool {
+            if (!this.needsScrollbar()) {
+                return false
+            }
+            var before = this.scrollY
+            this.scrollY = (this.scrollY.toInt() + dy.toInt()).toShort()
+            this.clampScrollY()
+            if (this.scrollY == before) {
+                return false
+            }
+            this.forceRepaintNow()
+            return true
+        }
+
         // Single-child wrapper held outside ViewGroup.children, so
         // the default walk would only mark the scroll view itself.
         // Recurse so the wrapped content actually repaints on a

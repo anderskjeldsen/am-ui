@@ -244,6 +244,9 @@ namespace Am.Ui
             var rect = this.computeWindowRect()
             menu.anchorX = rect.x
             menu.anchorY = rect.y + rect.height.toShort()
+            // Make the popup at least as wide as the dropdown itself, so it
+            // lines up under the control instead of shrinking to the labels.
+            menu.minWidth = rect.width.toShort()
 
             var self = this
             var i = 0
@@ -272,6 +275,23 @@ namespace Am.Ui
             menu.layerHost = this.layerHost
             menu.layerZ    = this.layerZ
             this.layerHost.addLayer(menu, this.layerZ)
+            // Direction: default is downward (anchorY set above). Now that the
+            // menu is attached it can measure its own height, so flip it to open
+            // UPWARD when unrolling down would run past the bottom of the host
+            // pane AND there's enough room above the dropdown — a combobox near
+            // the bottom edge should grow up, not off-screen.
+            var mh = menu.menuHeight()
+            var paneH = this.layerHost.innerHeight()
+            var ddBottom = rect.y + rect.height.toShort()
+            if ((ddBottom + mh) > paneH && (rect.y - mh) >= 0S) {
+                menu.anchorY = rect.y - mh
+            }
+            // addLayer() above invalidated the popup at its PRE-flip (downward)
+            // position, so an upward popup would be clipped to that stale dirty
+            // rect. Explicitly invalidate the popup's FINAL painted bounds so the
+            // whole menu — wherever it ended up — is inside the repaint region.
+            var pb = menu.getPaintedBounds()
+            menu.requestRepaint(pb.x, pb.y, pb.width.toShort(), pb.height.toShort())
             // Give the freshly-attached layer the pane's bounds so
             // the popup's paint clip rect doesn't collapse before
             // the next window.layout() pass.
@@ -309,6 +329,12 @@ namespace Am.Ui
             }
             if (this.layerHost != null) {
                 this.layerHost.removeLayer(this.openMenu)
+                // removeLayer invalidates the region the popup covered, but a
+                // view under it that doesn't repaint its own background on a
+                // partial dirty rect would leave popup pixels behind. Repaint
+                // the whole host so whatever was under the collapsed list is
+                // guaranteed to be redrawn.
+                this.layerHost.requestRepaintTree()
             }
             this.openMenu = null
             this.unregisterWindowListener()
