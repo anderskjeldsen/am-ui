@@ -208,6 +208,7 @@ namespace Am.Ui
             return this.viewContext
         }
 
+        #nativeEntry
         fun getWindow(): Window? {
             // viewContext is null until the view is attached to a
             // mounted tree — every caller that uses getWindow() to

@@ -160,6 +160,7 @@ namespace Am.Ui
             return this.screen
         }
 
+        #nativeEntry
         private fun setBorder(left: Short, top: Short, right: Short, bottom: Short) {
             this.border = new Insets(left, top, right, bottom)
         }
@@ -178,6 +179,7 @@ namespace Am.Ui
             this.requestRepaint()
         }
 
+        #nativeEntry
         fun setRootView(view: View) {
             if (this.rootView == view) {
                 return
@@ -527,6 +529,7 @@ namespace Am.Ui
             this.translucentClimb(view.parentView, winRect)
         }
 
+        #nativeEntry
         private fun paint() {
             // The whole paint cycle goes to the off-screen buffer; we
             // blit only the affected sub-rect back to the visible
@@ -598,6 +601,7 @@ namespace Am.Ui
             off.finalizeRepaintCycle()
         }
 
+        #nativeEntry
         private fun onResize(x: Short, y: Short, width: UShort, height: UShort) {
             this.x = x
             this.y = y
@@ -619,6 +623,7 @@ namespace Am.Ui
             }
         }
 
+        #nativeEntry
         fun onCloseButtonClick() {
             this.close()
         }
@@ -786,6 +791,7 @@ namespace Am.Ui
             }
         }
 
+        #nativeEntry
         fun onKeyboardEvent(type: KeyboardEventType, keyCode: UShort, keyChar: UShort) {
             var kf = this.keyboardFocus
             if (kf != null) {
@@ -819,6 +825,7 @@ namespace Am.Ui
         // over the editor scrolls the editor even when the terminal
         // has key focus, and vice versa. Called from the native
         // event loop when an IDCMP_EXTENDEDMOUSE wheel event arrives.
+        #nativeEntry
         fun onMouseWheel(deltaY: Short, x: Short, y: Short) {
             var lx = x - this.border.left
             var ly = y - this.border.top
@@ -844,6 +851,7 @@ namespace Am.Ui
             return this.lastMouseY
         }
 
+        #nativeEntry
         fun onMouseEvent(type: MouseEventType, button: MouseButton, x: Short, y: Short) {
             var lx = x - this.border.left
             var ly = y - this.border.top

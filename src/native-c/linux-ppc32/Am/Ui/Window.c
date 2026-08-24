@@ -374,20 +374,24 @@ static void gtk_on_menu_activate(GtkMenuItem *mi, gpointer user) {
             if (sh != NULL && sh->string_value != NULL) msg = sh->string_value;
         }
         fprintf(stderr, "[am-ui/linux-gtk] menu click threw: %s\n", msg);
-        aobject *st = __unwrap(fr.exception)->object_properties.class_object_properties.properties[Am_Lang_Exception_P_stackTrace].nullable_value.value.object_value;
-        if (st != NULL) {
-            function_result n = Am_Collections_List_ta_Am_Lang_String_f_getSize_0(st);
-            if (n.exception == NULL) {
-                int cnt = (int) n.return_value.value.int_value;
-                for (int i = 0; i < cnt && i < 20; i++) {
-                    function_result f = Am_Collections_List_ta_Am_Lang_String_f_get_0(st, i);
-                    if (f.exception != NULL) { __decrease_reference_count(f.exception); continue; }
-                    aobject *frame = f.return_value.value.object_value;
-                    const char *fs = "(null)";
-                    if (frame != NULL) { string_holder *fh = (string_holder *)(frame + 1); if (fh && fh->string_value) fs = fh->string_value; }
-                    fprintf(stderr, "[am-ui/linux-gtk]   #%d %s\n", i, fs);
-                }
-            } else { __decrease_reference_count(n.exception); }
+        // Packed stack trace: Exception stores (aclass, line) pairs and
+        // formats lazily, so there is no List<String> property to read —
+        // pull the formatted frames via getStackTrace() -> String[].
+        function_result st_fr = Am_Lang_Exception_f_getStackTrace_0(fr.exception);
+        if (st_fr.exception != NULL) {
+            __decrease_reference_count(st_fr.exception);
+        } else if (st_fr.return_value.value.object_value != NULL) {
+            aobject *st_arr = st_fr.return_value.value.object_value;
+            array_holder *st_ah = get_array_holder(st_arr);
+            aobject **st_frames = (aobject **) &st_ah[1];
+            int cnt = (int) st_ah->size;
+            for (int i = 0; i < cnt && i < 20; i++) {
+                aobject *frame = st_frames[i];
+                const char *fs = "(null)";
+                if (frame != NULL) { string_holder *fh = (string_holder *)(frame + 1); if (fh && fh->string_value) fs = fh->string_value; }
+                fprintf(stderr, "[am-ui/linux-gtk]   #%d %s\n", i, fs);
+            }
+            __decrease_reference_count(st_arr);
         }
         __decrease_reference_count(fr.exception);
     }
@@ -949,6 +953,7 @@ extern function_result Am_Collections_List_ta_Am_Ui_Menu_f_getSize_0(aobject *co
 extern function_result Am_Collections_List_ta_Am_Ui_Menu_f_get_0(aobject *const this, int idx);
 extern function_result Am_Collections_List_ta_Am_Ui_MenuItem_f_getSize_0(aobject *const this);
 extern function_result Am_Collections_List_ta_Am_Lang_String_f_getSize_0(aobject *const this);
+extern function_result Am_Lang_Exception_f_getStackTrace_0(aobject *const this);
 extern function_result Am_Collections_List_ta_Am_Lang_String_f_get_0(aobject *const this, int idx);
 extern function_result Am_Collections_List_ta_Am_Ui_MenuItem_f_get_0(aobject *const this, int idx);
 extern function_result Am_Ui_MenuItem_f_invokeClick_0(aobject *const this);
@@ -1463,25 +1468,24 @@ function_result Am_Ui_Window_handleInput_0(aobject *const this)
                 // straight to string_holder is what segfaulted my last
                 // attempt to print it). Pull each frame via the typed
                 // List accessor.
-                aobject *st_list = __unwrap(paint_res.exception)->object_properties.class_object_properties.properties[Am_Lang_Exception_P_stackTrace].nullable_value.value.object_value;
-                if (st_list != NULL) {
-                    function_result n_fr = Am_Collections_List_ta_Am_Lang_String_f_getSize_0(st_list);
-                    if (n_fr.exception == NULL) {
-                        int n = (int) n_fr.return_value.value.int_value;
-                        for (int i = 0; i < n && i < 30; i++) {
-                            function_result f_fr = Am_Collections_List_ta_Am_Lang_String_f_get_0(st_list, i);
-                            if (f_fr.exception != NULL) { __decrease_reference_count(f_fr.exception); continue; }
-                            aobject *frame = f_fr.return_value.value.object_value;
-                            const char *fs = "(null frame)";
-                            if (frame != NULL) {
-                                string_holder *fh = (string_holder *) (frame + 1);
-                                if (fh != NULL && fh->string_value != NULL) fs = fh->string_value;
-                            }
-                            fprintf(stderr, "[am-ui/macos-arm]   #%d %s\n", i, fs);
-                        }
-                    } else {
-                        __decrease_reference_count(n_fr.exception);
+                // Packed stack trace: Exception stores (aclass, line) pairs and
+                // formats lazily, so there is no List<String> property to read —
+                // pull the formatted frames via getStackTrace() -> String[].
+                function_result st_list_fr = Am_Lang_Exception_f_getStackTrace_0(paint_res.exception);
+                if (st_list_fr.exception != NULL) {
+                    __decrease_reference_count(st_list_fr.exception);
+                } else if (st_list_fr.return_value.value.object_value != NULL) {
+                    aobject *st_list_arr = st_list_fr.return_value.value.object_value;
+                    array_holder *st_list_ah = get_array_holder(st_list_arr);
+                    aobject **st_list_frames = (aobject **) &st_list_ah[1];
+                    int cnt = (int) st_list_ah->size;
+                    for (int i = 0; i < cnt && i < 30; i++) {
+                        aobject *frame = st_list_frames[i];
+                        const char *fs = "(null)";
+                        if (frame != NULL) { string_holder *fh = (string_holder *)(frame + 1); if (fh && fh->string_value) fs = fh->string_value; }
+                        fprintf(stderr, "[am-ui/macos-arm]   #%d %s\n", i, fs);
                     }
+                    __decrease_reference_count(st_list_arr);
                 }
                 paint_throw_n++;
             }

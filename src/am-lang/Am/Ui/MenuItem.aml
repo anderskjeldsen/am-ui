@@ -30,6 +30,7 @@ namespace Am.Ui
             this.subItems.add(item)
         }
 
+        #nativeEntry
         fun invokeClick(): Bool {
             if (!this.enabled) {
                 return false

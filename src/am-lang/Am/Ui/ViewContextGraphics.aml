@@ -6,6 +6,7 @@ namespace Am.Ui
     native class ViewContextGraphics(private var viewContext: ViewContext) : Graphics {
         import Am.Lang
         import Am.Imaging
+        #nativeEntry
         private fun getWindow(): Window {
             return this.viewContext.getWindow()
         }

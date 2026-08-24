@@ -343,6 +343,7 @@ extern function_result Am_Collections_List_ta_Am_Ui_Menu_f_getSize_0(aobject *co
 extern function_result Am_Collections_List_ta_Am_Ui_Menu_f_get_0(aobject *const this, int idx);
 extern function_result Am_Collections_List_ta_Am_Ui_MenuItem_f_getSize_0(aobject *const this);
 extern function_result Am_Collections_List_ta_Am_Lang_String_f_getSize_0(aobject *const this);
+extern function_result Am_Lang_Exception_f_getStackTrace_0(aobject *const this);
 extern function_result Am_Collections_List_ta_Am_Lang_String_f_get_0(aobject *const this, int idx);
 extern function_result Am_Collections_List_ta_Am_Ui_MenuItem_f_get_0(aobject *const this, int idx);
 extern function_result Am_Ui_MenuItem_f_invokeClick_0(aobject *const this);
@@ -886,29 +887,29 @@ function_result Am_Ui_Window_handleInput_0(aobject *const this)
             static int paint_throw_n = 0;
             if (paint_throw_n < 1) {
                 fprintf(stderr, "[am-ui/macos-arm] f_paint_0 threw for win_id=%u: %s\n", (unsigned) data->window_id, msg);
-                // Walk the stack trace list (Am.Lang.Exception holds it
-                // as List<String>, not a String — casting the List
-                // straight to string_holder is what segfaulted my last
-                // attempt to print it). Pull each frame via the typed
-                // List accessor.
-                aobject *st_list = __unwrap(paint_res.exception)->object_properties.class_object_properties.properties[Am_Lang_Exception_P_stackTrace].nullable_value.value.object_value;
-                if (st_list != NULL) {
-                    function_result n_fr = Am_Collections_List_ta_Am_Lang_String_f_getSize_0(st_list);
-                    if (n_fr.exception == NULL) {
-                        int n = (int) n_fr.return_value.value.int_value;
-                        for (int i = 0; i < n && i < 30; i++) {
-                            function_result f_fr = Am_Collections_List_ta_Am_Lang_String_f_get_0(st_list, i);
-                            if (f_fr.exception != NULL) { __decrease_reference_count(f_fr.exception); continue; }
-                            aobject *frame = f_fr.return_value.value.object_value;
+                // Frames come from Exception.getStackTrace() (String[]) —
+                // the trace is stored PACKED (aclass + line) since the
+                // packed site-info rework and formatted lazily, so there
+                // is no List<String> property to read directly.
+                function_result st_fr = Am_Lang_Exception_f_getStackTrace_0(paint_res.exception);
+                if (st_fr.exception != NULL) {
+                    __decrease_reference_count(st_fr.exception);
+                } else {
+                    aobject *st_arr = st_fr.return_value.value.object_value;
+                    if (st_arr != NULL) {
+                        array_holder *ah = get_array_holder(st_arr);
+                        aobject **frames = (aobject **) &ah[1];
+                        unsigned int n = ah->size;
+                        for (unsigned int i = 0; i < n && i < 30; i++) {
+                            aobject *frame = frames[i];
                             const char *fs = "(null frame)";
                             if (frame != NULL) {
                                 string_holder *fh = (string_holder *) (frame + 1);
                                 if (fh != NULL && fh->string_value != NULL) fs = fh->string_value;
                             }
-                            fprintf(stderr, "[am-ui/macos-arm]   #%d %s\n", i, fs);
+                            fprintf(stderr, "[am-ui/macos-arm]   #%u %s\n", i, fs);
                         }
-                    } else {
-                        __decrease_reference_count(n_fr.exception);
+                        __decrease_reference_count(st_arr);
                     }
                 }
                 paint_throw_n++;

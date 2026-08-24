@@ -10,6 +10,7 @@ namespace Am.Ui
         private var bitmap: Bitmap? = null
 
         // Wire native layer state to the current bitmap.
+        #nativeEntry
         private native fun attachLayer()
 
         static fun empty(width: UShort, height: UShort, window: Window): RenderableBitmap {
