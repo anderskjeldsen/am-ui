@@ -689,7 +689,7 @@ namespace Am.Ui
         fun setText(text: String) {
             var newLines = new List<String>()
             if (text != null && !text.isEmpty()) {
-                var arr = text.split(0x000AUS)
+                var arr = text.split((0x000A as UShort))
                 var i = 0
                 while (i < arr.length()) {
                     var line = arr[i]
@@ -703,7 +703,7 @@ namespace Am.Ui
                     // the pasted-clipboard path in pasteAtCursor
                     // already does the same thing.
                     var n = line.length()
-                    if (n > 0 && line.characterAt((n - 1).toUInt()) == 0x000DUS) {
+                    if (n > 0 && line.characterAt((n - 1).toUInt()) == (0x000D as UShort)) {
                         line = line.substring(0UI, (n - 1).toUInt())
                     }
                     newLines.add(line)
@@ -740,7 +740,7 @@ namespace Am.Ui
             var i = 0
             while (i < this.lines.getSize()) {
                 if (i > 0) {
-                    sb.addChar(0x000AUS)
+                    sb.addChar((0x000A as UShort))
                 }
                 sb.add(this.lines.get(i))
                 i++
@@ -1446,7 +1446,7 @@ namespace Am.Ui
             var i = 0
             while (i < len) {
                 var c = s.characterAt(i.toUInt())
-                if (c == 0x0009US) {
+                if (c == (0x0009 as UShort)) {
                     if (sb.getLength() > 0) {
                         nonTabWidth = nonTabWidth + graphics.calculateStringWidth(sb.toString()).toShort()
                         sb = new StringBuilder()
@@ -1479,7 +1479,7 @@ namespace Am.Ui
             var i = 0
             while (i < len) {
                 var c = s.characterAt(i.toUInt())
-                if (c == 0x0009US) {
+                if (c == (0x0009 as UShort)) {
                     if (sb.getLength() > 0) {
                         nonTabWidth = nonTabWidth + f.calculateStringWidth(sb.toString()).toShort()
                         sb = new StringBuilder()
@@ -1535,7 +1535,7 @@ namespace Am.Ui
                     if (ii == selStart) { selStartX = px }
                     if (ii == selEnd)   { selEndX = px }
                     var cc = line.characterAt(ii.toUInt())
-                    if (cc == 0x0009US) {
+                    if (cc == (0x0009 as UShort)) {
                         px = px + this.tabWidthPx
                     } else {
                         px = px + graphics.calculateStringWidth(line.substring(ii.toUInt(), 1UI)).toShort()
@@ -1569,7 +1569,7 @@ namespace Am.Ui
                 }
                 var bgChanged = bg != curBg
                 var c = line.characterAt(i.toUInt())
-                var isTab = c == 0x0009US
+                var isTab = c == (0x0009 as UShort)
                 if ((bgChanged || isTab) && sb.getLength() > 0) {
                     var seg = sb.toString()
                     graphics.drawString(seg, curX, y)
@@ -2468,12 +2468,12 @@ namespace Am.Ui
             if (startCol < startLine.length()) {
                 sb.add(startLine.substring(startCol.toUInt(), startLine.length().toUInt()))
             }
-            sb.addChar(0x000AUS)
+            sb.addChar((0x000A as UShort))
             // Middle rows in full.
             var i = sStart + 1
             while (i < sEnd) {
                 sb.add(this.lines.get(i))
-                sb.addChar(0x000AUS)
+                sb.addChar((0x000A as UShort))
                 i = i + 1
             }
             // End row: from col 0 to selEndCol.

@@ -92,7 +92,7 @@ namespace Am.Ui
         // `tintColor` or `image` changes. Non-ARGB source images
         // (e.g. indexed PNGs) bypass tinting and render as-is.
         var tintEnabled: Bool = false
-        var tintColor: UInt   = 0xFFFFFFFFUI   // white
+        var tintColor: UInt   = 0xFFFFFFFF   // white
         private var tintedImage: Image? = null
         private var tintedCacheKey: UInt = 0UI
         private var tintedFromImage: Image? = null
@@ -179,8 +179,8 @@ namespace Am.Ui
             var srcPixels = src.getPixelColors()
             var dstPixels = dst.getPixelColors()
             var pixelCount = w.toUInt() * h.toUInt()
-            var alphaMask: UInt = 0xFF000000UI
-            var rgbMask: UInt   = 0x00FFFFFFUI
+            var alphaMask: UInt = 0xFF000000
+            var rgbMask: UInt   = 0x00FFFFFF
             var tintRgb: UInt = tint & rgbMask
             var i: UInt = 0UI
             while (i < pixelCount) {

@@ -77,9 +77,17 @@ void headless_draw_line(headless_screen_t *s, short x1, short y1, short x2, shor
 // 8-pixel cell — enough to verify drawString hit the right bounds and pen.
 void headless_draw_text_box(headless_screen_t *s, short x, short y, unsigned int char_count, unsigned char pen);
 
+// Move the pixels of [x1..x2] x [y1..y2] by (dx, dy) (positive = right /
+// down, the direction the content moves); the exposed strip gets fill_pen.
+void headless_scroll_rect(headless_screen_t *s, short x1, short y1, short x2, short y2,
+                          short dx, short dy, unsigned char fill_pen);
+
 // Pull the screen out of a Window aobject's custom_value. `aobject` is an
 // am-lang-core typedef; including <libc/core.h> at the call site provides it.
 #include <libc/core.h>
 headless_screen_t * headless_screen_for_window(aobject *window);
+
+// Same for a Bitmap (Bitmap.createEmpty allocates one; NULL otherwise).
+headless_screen_t * headless_screen_for_bitmap(aobject *bitmap);
 
 #endif // AMIGAOS_SIM_HEADLESS_PAINTER_H

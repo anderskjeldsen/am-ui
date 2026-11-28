@@ -100,6 +100,7 @@ platforms:
       - -I/usr/include/pango-1.0
       - -I/usr/include/glib-2.0
       - -I/usr/lib/x86_64-linux-gnu/glib-2.0/include
+      - -I/usr/lib/aarch64-linux-gnu/glib-2.0/include
       - -I/usr/include/harfbuzz
       - -I/usr/include/freetype2
       - -I/usr/include/libpng16
@@ -110,6 +111,7 @@ platforms:
       - -I/usr/include/pixman-1
       - -I/usr/include/gdk-pixbuf-2.0
       - -I/usr/include/x86_64-linux-gnu
+      - -I/usr/include/aarch64-linux-gnu
       - -I/usr/include/webp
       - -I/usr/include/gio-unix-2.0
       - -I/usr/include/atk-1.0
@@ -117,6 +119,7 @@ platforms:
       - -I/usr/include/at-spi-2.0
       - -I/usr/include/dbus-1.0
       - -I/usr/lib/x86_64-linux-gnu/dbus-1.0/include
+      - -I/usr/lib/aarch64-linux-gnu/dbus-1.0/include
     # Use gccAdditionalLibraries (not additionalLinkerFlags) so amlc
     # places the -l flags AFTER the object files. GNU ld is link-order
     # sensitive — libs before the objects that reference them get
@@ -211,7 +214,8 @@ buildTargets:
   - id: amigaos_docker
     platform: amigaos
     dockerBuild:
-      image: amiga-gcc:latest
+      # gcc 13.4.0b; :latest is a different gcc on each machine.
+      image: amiga-gcc:13
       buildPath: /host
   - id: morphos-ppc_docker
     platform: morphos-ppc

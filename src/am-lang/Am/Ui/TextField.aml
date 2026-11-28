@@ -615,7 +615,7 @@ namespace Am.Ui
             
             // Left line (1UB) - use scaled width for proper aspect ratio
             graphics.setForegroundPen(innerBorderPens.left)
-            for (i = 0 to scaledLineWidthY.toUInt()) {
+            for (i = 0 until scaledLineWidthY.toUInt()) {
                 var si = i.toShort()
                 graphics.drawLine(innerX1 + si, innerY1, innerX1 + si, innerY2)
             }
@@ -626,7 +626,7 @@ namespace Am.Ui
             
             // Right line (2UB) - use scaled width for proper aspect ratio
             graphics.setForegroundPen(innerBorderPens.right)
-            for (i = 0 to scaledLineWidthX.toUInt()) {
+            for (i = 0 until scaledLineWidthX.toUInt()) {
                 var si = i.toShort()
                 graphics.drawLine(innerX2 - si, innerY1, innerX2 - si, innerY2)
             }

@@ -38,7 +38,13 @@ static headless_screen_t * lg_screen(aobject *this)
 {
     if (this == NULL) return NULL;
     aobject *window = __unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_LayerGraphics_P_window].nullable_value.value.object_value;
-    return headless_screen_for_window(window);
+    if (window != NULL) return headless_screen_for_window(window);
+    // Graphics of a RenderableBitmap (the window's offscreen buffer): paint
+    // into the Bitmap's headless buffer.
+    aobject *rb = __unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_LayerGraphics_P_renderableBitmap].nullable_value.value.object_value;
+    if (rb == NULL) return NULL;
+    aobject *bitmap = __unwrap(rb)->object_properties.class_object_properties.properties[Am_Ui_RenderableBitmap_P_bitmap].nullable_value.value.object_value;
+    return headless_screen_for_bitmap(bitmap);
 }
 
 // ---- lifecycle --------------------------------------------------------------
@@ -318,5 +324,40 @@ function_result Am_Ui_LayerGraphics_drawBitmap_0(aobject * const this, aobject *
     if (bitmap != NULL) __increase_reference_count(bitmap);
 __exit: ;
     if (bitmap != NULL) __decrease_reference_count(bitmap);
+    return __result;
+}
+
+function_result Am_Ui_LayerGraphics_scrollRect_0(aobject * const this, short x, short y,
+                                          unsigned short w, unsigned short h,
+                                          short dx, short dy, unsigned char fillPen)
+{
+    function_result __result = { .has_return_value = false };
+    headless_screen_t *s = lg_screen(this);
+    if (s != NULL && w > 0 && h > 0 && (dx != 0 || dy != 0)) {
+        short tx = translated_x(this, x);
+        short ty = translated_y(this, y);
+        headless_scroll_rect(s, tx, ty, (short)(tx + w - 1), (short)(ty + h - 1), dx, dy, fillPen);
+    }
+    return __result;
+}
+
+// Copy a sub-rectangle of a Bitmap's headless buffer to this target at the
+// translated (dstX, dstY), through the target's clip.
+function_result Am_Ui_LayerGraphics_blitBitmapRect_0(aobject * const this, aobject *bitmap,
+                                                     short srcX, short srcY,
+                                                     unsigned short srcW, unsigned short srcH,
+                                                     short dstX, short dstY)
+{
+    function_result __result = { .has_return_value = false };
+    headless_screen_t *dst = lg_screen(this);
+    headless_screen_t *src = headless_screen_for_bitmap(bitmap);
+    if (dst != NULL && src != NULL && dst != src) {
+        short tx = translated_x(this, dstX);
+        short ty = translated_y(this, dstY);
+        for (int y = 0; y < srcH; y++)
+            for (int x = 0; x < srcW; x++)
+                headless_write_pixel(dst, (short)(tx + x), (short)(ty + y),
+                                     headless_read_pixel(src, (short)(srcX + x), (short)(srcY + y)));
+    }
     return __result;
 }

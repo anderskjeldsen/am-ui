@@ -160,17 +160,17 @@ function_result Am_Ui_Window_nativeAddMenu_0(aobject * const this, aobject * con
     return __result;
 }
 
-function_result Am_Ui_Window_nativeAddMenuItem_0(aobject * const this, int menuIndex, aobject * const item, aobject * const label)
+function_result Am_Ui_Window_nativeAddMenuItem_0(aobject * const this, int menuIndex, aobject * const item, aobject * const label, aobject * const commKey)
 {
     function_result __result = { .has_return_value = false };
-    (void)this; (void)menuIndex; (void)item; (void)label;
+    (void)this; (void)menuIndex; (void)item; (void)label; (void)commKey;
     return __result;
 }
 
-function_result Am_Ui_Window_nativeAddMenuSubItem_0(aobject * const this, int menuIndex, aobject * const item, aobject * const label)
+function_result Am_Ui_Window_nativeAddMenuSubItem_0(aobject * const this, int menuIndex, aobject * const item, aobject * const label, aobject * const commKey)
 {
     function_result __result = { .has_return_value = false };
-    (void)this; (void)menuIndex; (void)item; (void)label;
+    (void)this; (void)menuIndex; (void)item; (void)label; (void)commKey;
     return __result;
 }
 
@@ -185,5 +185,37 @@ function_result Am_Ui_Window_nativeClearMenuStrip_0(aobject * const this)
 {
     function_result __result = { .has_return_value = false };
     (void)this;
+    return __result;
+}
+
+function_result Am_Ui_Window_getUserPortTaskPtr_0(aobject * const this)
+{
+    function_result __result = { .has_return_value = true };
+    (void)this;
+    __result.return_value.value.long_value = 0;
+    return __result;
+}
+
+function_result Am_Ui_Window_getUserPortSigBit_0(aobject * const this)
+{
+    function_result __result = { .has_return_value = true };
+    (void)this;
+    __result.return_value.value.int_value = -1;
+    return __result;
+}
+
+function_result Am_Ui_Window_getHostScreenWidth_0(aobject * const this)
+{
+    function_result __result = { .has_return_value = true };
+    (void)this;
+    __result.return_value.value.ushort_value = HEADLESS_SCREEN_WIDTH;
+    return __result;
+}
+
+function_result Am_Ui_Window_getHostScreenHeight_0(aobject * const this)
+{
+    function_result __result = { .has_return_value = true };
+    (void)this;
+    __result.return_value.value.ushort_value = HEADLESS_SCREEN_HEIGHT;
     return __result;
 }

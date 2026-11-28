@@ -32,7 +32,7 @@ namespace AppLauncher {
             var json = jsonParser.parse()
             var arr = json.asArray()
 
-            for (i = 0 to arr.size()) {
+            for (i = 0 until arr.size()) {
                 var obj = arr.getJsonObject(i)
                 var title = obj.getString("title")
                 var icon = obj.getString("icon")

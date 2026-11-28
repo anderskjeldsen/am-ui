@@ -11,8 +11,8 @@ namespace Mesh3D
 
         // Fill pixel buffer with background colour and reset z-buffer.
         static fun clearBuffers(pixels: UInt[], zbuffer: Double[], bufSize: Int) {
-            var bg = 0xFF101018UI
-            for (i = 0 to bufSize) {
+            var bg = (0xFF101018 as UInt)
+            for (i = 0 until bufSize) {
                 pixels[i as UInt] = bg
                 zbuffer[i] = 9999999.0
             }
@@ -43,7 +43,7 @@ namespace Mesh3D
             var polys = mesh.getPolygons()
             var tverts = mesh.getTextureVertices()
 
-            for (pi = 0UI to polys.polygons.length()) {
+            for (pi = 0UI until polys.polygons.length()) {
                 var poly = polys.polygons[pi]
                 var vi0 = poly.vertex1Index as Int
                 var vi1 = poly.vertex2Index as Int

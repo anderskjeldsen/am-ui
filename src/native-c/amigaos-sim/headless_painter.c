@@ -47,6 +47,12 @@ headless_screen_t * headless_screen_for_window(aobject *window)
     return (headless_screen_t *) __unwrap(window)->object_properties.class_object_properties.object_data.value.custom_value;
 }
 
+headless_screen_t * headless_screen_for_bitmap(aobject *bitmap)
+{
+    if (bitmap == NULL) return NULL;
+    return (headless_screen_t *) __unwrap(bitmap)->object_properties.class_object_properties.object_data.value.custom_value;
+}
+
 // ---------------- drawing primitives ----------------
 
 void headless_fill_rect(headless_screen_t *s, short x1, short y1, short x2, short y2, unsigned char pen)
@@ -88,4 +94,27 @@ void headless_draw_text_box(headless_screen_t *s, short x, short y, unsigned int
     // Each "character" is a solid 8x8 block in the foreground pen.
     short total_width = (short)(char_count * 8);
     headless_fill_rect(s, x, y, (short)(x + total_width - 1), (short)(y + 7), pen);
+}
+
+void headless_scroll_rect(headless_screen_t *s, short x1, short y1, short x2, short y2,
+                          short dx, short dy, unsigned char fill_pen)
+{
+    if (s == NULL || s->buffer == NULL || x2 < x1 || y2 < y1) return;
+    int w = x2 - x1 + 1;
+    int h = y2 - y1 + 1;
+    unsigned char *copy = (unsigned char *) malloc((size_t) w * (size_t) h);
+    if (copy == NULL) return;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            copy[y * w + x] = headless_read_pixel(s, (short)(x1 + x), (short)(y1 + y));
+    // Contents move by (dx, dy); pixels whose source lies outside the
+    // rectangle are the exposed strip and get fill_pen.
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            int sx = x - dx, sy = y - dy;
+            unsigned char pen = (sx >= 0 && sx < w && sy >= 0 && sy < h) ? copy[sy * w + sx] : fill_pen;
+            headless_write_pixel(s, (short)(x1 + x), (short)(y1 + y), pen);
+        }
+    }
+    free(copy);
 }

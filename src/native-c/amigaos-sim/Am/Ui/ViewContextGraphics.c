@@ -254,3 +254,17 @@ __exit: ;
     if (bitmap != NULL) __decrease_reference_count(bitmap);
     return __result;
 }
+
+function_result Am_Ui_ViewContextGraphics_scrollRect_0(aobject * const this, short x, short y,
+                                          unsigned short w, unsigned short h,
+                                          short dx, short dy, unsigned char fillPen)
+{
+    function_result __result = { .has_return_value = false };
+    headless_screen_t *s = vcg_screen(this);
+    if (s != NULL && w > 0 && h > 0 && (dx != 0 || dy != 0)) {
+        short tx = translated_x(this, x);
+        short ty = translated_y(this, y);
+        headless_scroll_rect(s, tx, ty, (short)(tx + w - 1), (short)(ty + h - 1), dx, dy, fillPen);
+    }
+    return __result;
+}

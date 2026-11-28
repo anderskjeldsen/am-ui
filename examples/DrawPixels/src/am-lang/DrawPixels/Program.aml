@@ -16,12 +16,12 @@ namespace DrawPixels
             //   green component increases top-to-bottom (y axis)
             //   blue is fixed at 128, alpha is fully opaque (0xFF)
             // ARGB = 0xFF000000 + R*0x10000 + G*0x100 + B
-            for (y = 0UI to bufH.toUInt()) {
-                for (x = 0UI to bufW.toUInt()) {
+            for (y = 0UI until bufH.toUInt()) {
+                for (x = 0UI until bufW.toUInt()) {
                     var r = x * 255UI / 319UI
                     var g = y * 255UI / 239UI
                     var b = 128UI
-                    canvas.pixels[y * bufW.toUInt() + x] = 0xFF000000UI + r * 0x10000UI + g * 0x100UI + b
+                    canvas.pixels[y * bufW.toUInt() + x] = (0xFF000000 as UInt) + r * (0x10000 as UInt) + g * (0x100 as UInt) + b
                 }
             }
 
