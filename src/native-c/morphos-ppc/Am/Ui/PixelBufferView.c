@@ -104,11 +104,14 @@ function_result Am_Ui_PixelBufferView_initBuffer_0(
         __set_property(this, Am_Ui_PixelBufferView_P_pixels, nv);
     }
 
-    // Record buffer dimensions in the AML properties.
+    // Record buffer dimensions in the AML properties: the whole value, flags
+    // included. The properties have no initializer, so their flags are still
+    // 0 ("object"); with only the value written, releasing the view walked
+    // its properties and took the width for a pointer (0x01400000 for 320).
     __unwrap(this)->object_properties.class_object_properties
-        .properties[Am_Ui_PixelBufferView_P_bufferWidth].nullable_value.value.ushort_value = width;
+        .properties[Am_Ui_PixelBufferView_P_bufferWidth].nullable_value = (nullable_value) { .flags = PRIMITIVE_USHORT, .value = (value) { .ushort_value = width } };
     __unwrap(this)->object_properties.class_object_properties
-        .properties[Am_Ui_PixelBufferView_P_bufferHeight].nullable_value.value.ushort_value = height;
+        .properties[Am_Ui_PixelBufferView_P_bufferHeight].nullable_value = (nullable_value) { .flags = PRIMITIVE_USHORT, .value = (value) { .ushort_value = height } };
 
 __exit: ;
     if (pixelsArr != NULL) { __decrease_reference_count(pixelsArr); }

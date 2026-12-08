@@ -24,8 +24,8 @@ namespace Am.Ui
         private var border: Insets? = null
         private var backgroundPen: UByte
         private var fillBackground: Bool
-        private var pixelScaleX: UByte
-        private var pixelScaleY: UByte
+        private var pixelScaleX: UByte = 1UB
+        private var pixelScaleY: UByte = 1UB
         private var pixelMetrics: PixelMetrics? = null
         private var title: String = ""
         private var screenTitle: String = ""

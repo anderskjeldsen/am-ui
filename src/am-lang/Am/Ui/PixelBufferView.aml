@@ -16,8 +16,8 @@ namespace Am.Ui
         import Am.Lang
 
         // Fixed pixel dimensions of the buffer (set once by create()).
-        var bufferWidth: UShort
-        var bufferHeight: UShort
+        var bufferWidth: UShort = 0US
+        var bufferHeight: UShort = 0US
 
         // ARGB pixel buffer (0xAARRGGBB).  Index = y * bufferWidth + x.
         // Write pixel values here, then call flush() to make changes visible.

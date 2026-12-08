@@ -32,13 +32,26 @@
 static void do_full_close(aobject * const this) {
 	Am_Ui_Window_data * const data = (Am_Ui_Window_data * const) __unwrap(this)->object_properties.class_object_properties.object_data.value.custom_value;
 	if ( data != NULL ) {
-		bool releasing = this->reference_count == 0; // diiiirty
-		if (releasing) {
-			this->reference_count = -100;
-		}
-		Am_Ui_Window_f_setRootView_0(this, NULL);
-		if (releasing) {
-			this->reference_count = 0;
+		// Detach the views (onDetach drops the tooltip owner, the entered
+		// chain and the mouse capture) -- but not when the heap is being
+		// released at the end of the program or thread: then the views are
+		// unreachable too and the sweep releases them in no fixed order, so
+		// setRootView would write into views already released (#1034). They
+		// are going away with the window either way.
+#ifdef AMLC_HEAP_ENDING
+		bool detach_views = !__amlc_heap_ending();
+#else
+		bool detach_views = true;
+#endif
+		if (detach_views) {
+			bool releasing = this->reference_count == 0; // diiiirty
+			if (releasing) {
+				this->reference_count = -100;
+			}
+			Am_Ui_Window_f_setRootView_0(this, NULL);
+			if (releasing) {
+				this->reference_count = 0;
+			}
 		}
 
 		if (data->window != NULL) {
@@ -298,8 +311,11 @@ function_result Am_Ui_Window_open_0(aobject * const this, SHORT x, SHORT y, USHO
 	// 640x256: x: 5x2, y: 5x1
 	// 320x512: x: 5x1, y: 5x2
 
-	__unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_Window_P_pixelScaleX].nullable_value.value.uchar_value = calculate_pixel_scale_x(window->WScreen->Width, window->WScreen->Height);
-	__unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_Window_P_pixelScaleY].nullable_value.value.uchar_value = calculate_pixel_scale_y(window->WScreen->Width, window->WScreen->Height);
+	// The whole value, flags included: these properties have no initializer,
+	// so their flags are still 0 ("object"), and a release that walks the
+	// window's properties took the byte for a pointer (0x01000000, #1034).
+	__unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_Window_P_pixelScaleX].nullable_value = (nullable_value) { .flags = PRIMITIVE_UCHAR, .value = (value) { .uchar_value = calculate_pixel_scale_x(window->WScreen->Width, window->WScreen->Height) } };
+	__unwrap(this)->object_properties.class_object_properties.properties[Am_Ui_Window_P_pixelScaleY].nullable_value = (nullable_value) { .flags = PRIMITIVE_UCHAR, .value = (value) { .uchar_value = calculate_pixel_scale_y(window->WScreen->Width, window->WScreen->Height) } };
 
 	Am_Ui_Window_f_setBorder_0(this, window->BorderLeft, window->BorderTop, window->BorderRight, window->BorderBottom);
 	Am_Ui_Window_f_onResize_0(this, window->LeftEdge, window->TopEdge, window->Width, window->Height);
