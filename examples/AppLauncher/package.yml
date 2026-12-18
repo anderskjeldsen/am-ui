@@ -17,7 +17,7 @@ dependencies:
     path: ../../
   - id: am-png
     type: local
-    path: ../../../am-png
+    path: ../../../am-imaging-png
   - id: am-json
     type: local
     path: ../../../am-json

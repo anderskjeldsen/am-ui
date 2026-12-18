@@ -11,7 +11,7 @@ dependencies:
     path: ../../../am-imaging/
   - id: am-png
     type: local
-    path: ../../../am-png
+    path: ../../../am-imaging-png
   - id: am-3d-float
     type: local
     path: ../../../am-3d-float

@@ -13,7 +13,7 @@ dependencies:
     path: ../../
   - id: am-png
     type: local
-    path: ../../../am-png
+    path: ../../../am-imaging-png
 platforms:
   - id: libc
     abstract: true
