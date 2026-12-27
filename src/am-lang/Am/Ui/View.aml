@@ -817,7 +817,7 @@ namespace Am.Ui
         open fun contains(x: Short, y: Short): Bool {
 //            ("contains " + x.toString() + "," + y.toString() + " in " + this.width.toString() + ", " + this.height.toString()).println()
 
-            return ((x >= 0S) && (x < this.width) && (y >= 0S) && (y < this.height))
+            return ((x >= 0S) && ((x as UShort) < this.width) && (y >= 0S) && ((y as UShort) < this.height))
         }
 
         open fun findViewAt(x: Short, y: Short): View? {

@@ -677,7 +677,7 @@ namespace Am.Ui
 
             // Draw text or placeholder
             var displayText = this.text
-            if (displayText.length() == 0 && !this.placeholder.length() == 0 && !this.isFocused()) {
+            if (displayText.length() == 0 && !(this.placeholder.length() == 0) && !this.isFocused()) {
                 graphics.setForegroundPen(this.placeholderPen)
                 graphics.drawString(this.placeholder, textX, textY)
             } else {

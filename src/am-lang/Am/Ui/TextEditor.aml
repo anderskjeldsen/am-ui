@@ -691,7 +691,7 @@ namespace Am.Ui
             if (text != null && !text.isEmpty()) {
                 var arr = text.split((0x000A as UShort))
                 var i = 0
-                while (i < arr.length()) {
+                while ((i as UInt) < arr.length()) {
                     var line = arr[i]
                     // CRLF normalisation — drop a trailing 0x0D so
                     // a Windows-style CRLF file doesn't leave the
