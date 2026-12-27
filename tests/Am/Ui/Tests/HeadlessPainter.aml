@@ -3,7 +3,7 @@ namespace Am.Ui.Tests
     // Test-only window-buffer accessor. Only compiled into the test build
     // (file lives under tests/), and only has a real native implementation
     // on the amigaos-sim platform — production builds will never see it.
-    #implementationPlatforms "amigaos-sim"
+    #implementationPlatforms "libc", "amigaos-sim"
     native class HeadlessPainter {
         import Am.Lang
         import Am.Ui
